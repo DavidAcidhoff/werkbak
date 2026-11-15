@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Werkbak</title>
+<meta name="theme-color" content="#1f1a17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Werkbak">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#f6f1ea;--card:#fffdf9;--ink:#221c18;--muted:#7a6f66;--line:#e4dbcf;
+  --accent:#c2410c;--accent-ink:#fff;--soft:#f1e7da;--ok:#15803d;--warn:#b45309;--bad:#b91c1c;
+  --discogs:#2563eb;--beurs:#7c3aed;--plato:#6b7280;--apart:#c2410c;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#171310;--card:#221c18;--ink:#f3ece4;--muted:#a89c91;--line:#3a312a;--soft:#2c241f;
+    --accent:#f97316;--accent-ink:#1b120b;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;
+    --discogs:#60a5fa;--beurs:#a78bfa;--plato:#9ca3af;--apart:#fb923c;}
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header.top{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+header.top h1{font-size:19px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header.top button{flex:none}
+main{padding:12px 16px;max-width:640px;margin:0 auto}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:6;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs button{flex:1;border:0;background:none;color:var(--muted);padding:10px 0 8px;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav.tabs button.on{color:var(--accent);font-weight:600}
+nav.tabs svg{width:24px;height:24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 0 10px}
+label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+input,textarea,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+textarea{min-height:96px;resize:vertical}
+input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+button{font:inherit;cursor:pointer}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:10px 14px;font-weight:600}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.danger{color:var(--bad)}
+.btn.small{padding:6px 10px;font-size:14px}
+.btn:disabled{opacity:.45}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{min-width:0}
+.grow{flex:1}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:7px 12px;font-size:15px}
+.seg button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg.dest button.on[data-v=discogs]{background:var(--discogs);border-color:var(--discogs);color:#fff}
+.seg.dest button.on[data-v=beurs]{background:var(--beurs);border-color:var(--beurs);color:#fff}
+.seg.dest button.on[data-v=plato]{background:var(--plato);border-color:var(--plato);color:#fff}
+.seg.dest button.on[data-v=apart]{background:var(--apart);border-color:var(--apart);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:1px dashed var(--line);background:none;color:var(--ink);border-radius:8px;padding:6px 10px;font-size:14px}
+.chips button.on{border-style:solid;border-color:var(--accent);background:var(--soft);color:var(--accent);font-weight:600}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.res{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
+.res:last-child{border-bottom:0}
+.res img,.thumb{width:56px;height:56px;border-radius:6px;object-fit:cover;background:var(--soft);flex:none}
+.res .t{font-weight:600}
+.res .m{font-size:13px;color:var(--muted)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:var(--soft);border-radius:10px;padding:8px 10px}
+.stat b{display:block;font-size:18px}
+.stat span{font-size:12px;color:var(--muted)}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;color:#fff;background:var(--plato)}
+.badge.discogs{background:var(--discogs)}.badge.beurs{background:var(--beurs)}.badge.apart{background:var(--apart)}.badge.plato{background:var(--plato)}
+.tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:6px;border:1px solid var(--line);color:var(--muted)}
+.tag.draft{border-color:var(--ok);color:var(--ok)}.tag.sold{border-color:var(--warn);color:var(--warn)}
+.alert{border-radius:10px;padding:10px 12px;margin:10px 0;font-size:14px;background:var(--soft)}
+.alert.warn{border-left:4px solid var(--warn)}.alert.ok{border-left:4px solid var(--ok)}.alert.bad{border-left:4px solid var(--bad)}
+.big-price{display:flex;align-items:center;gap:8px}
+.big-price input{font-size:24px;font-weight:700;width:130px}
+details summary{cursor:pointer;color:var(--muted);font-size:14px;padding:4px 0}
+.idents{font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--muted);word-break:break-word}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--card);width:100%;max-width:640px;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:90vh;overflow:auto}
+.sheet h3{margin:0 0 8px}
+video.scan{width:100%;border-radius:12px;background:#000;max-height:50vh;object-fit:cover}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;z-index:30;font-size:14px;max-width:90vw}
+.sum{display:flex;justify-content:space-between;padding:4px 0}
+.empty{text-align:center;color:var(--muted);padding:30px 10px}
+a{color:var(--accent)}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s .8s linear infinite;vertical-align:-3px}
+@keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header class="top" id="top"></header>
+<main id="main"></main>
+<nav class="tabs" id="tabs">
+  <button data-tab="add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M12 3v3M12 18v3"/></svg>Toevoegen</button>
+  <button data-tab="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Overzicht</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Instellingen</button>
+</nav>
+<div id="modal"></div>
+
+<script>
+'use strict';
+/* ---------- constanten ---------- */
+const API = 'https://api.discogs.com';
+const MEDIA = [['M','Mint (M)'],['NM','Near Mint (NM or M-)'],['VG+','Very Good Plus (VG+)'],['VG','Very Good (VG)'],['G+','Good Plus (G+)'],['G','Good (G)'],['F','Fair (F)'],['P','Poor (P)']];
+const SLEEVE = MEDIA.concat([['Generic','Generic'],['NG','Not Graded'],['Geen','No Cover']]);
+const COND = Object.fromEntries(SLEEVE);
+const NOTES = [
+  ['hairlines','Haarlijntjes','Light hairlines.'],
+  ['marks','Lichte krasjes','Light surface marks.'],
+  ['scuffs','Scuffs','Some scuffs on the vinyl.'],
+  ['warp','Licht krom','Slight warp, does not affect play.'],
+  ['ringwear','Ringwear','Ringwear on cover.'],
+  ['corners','Hoek-/randslijtage','Corner and edge wear.'],
+  ['seam','Naad open','Seam split on cover.'],
+  ['writing','Schrift op hoes','Writing on cover.'],
+  ['sticker','Sticker op hoes','Sticker on cover.'],
+  ['price','Prijssticker','Price sticker on cover.'],
+  ['labelwr','Schrift op label','Writing on label.'],
+  ['inner','Orig. binnenhoes','Original inner sleeve included.'],
+  ['insert','Insert erbij','Insert included.'],
+  ['hype','Hype sticker','Hype sticker present.'],
+];
+const SOUND = [
+  ['great','Speelt prima','Plays great.'],
+  ['crackle','Licht geknisper','Light crackle in quiet passages.'],
+  ['noise','Wat ruis','Some surface noise.'],
+  ['noskip','Geen tikken/skips','No skips or jumps.'],
+];
+const DEST = [['discogs','Discogs'],['beurs','Beurs'],['plato','Plato'],['apart','Apart leggen']];
+const STATUS = {nieuw:'Nieuw', draft:'Draft op Discogs', verkocht:'Verkocht'};
+
+/* ---------- opslag ---------- */
+const LS = {
+  get(k,d){try{const v=localStorage.getItem('werkbak.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+  set(k,v){try{localStorage.setItem('werkbak.'+k,JSON.stringify(v))}catch(e){toast('Opslaan mislukt: '+e.message)}}
+};
+let settings = Object.assign({token:'',username:'',allowOffers:true,location:'',defaultOwner:'hj',closing:'',lastSearchMode:'catno'}, LS.get('settings',{}));
+let records = LS.get('records',[]);
+function saveSettings(){LS.set('settings',settings)}
+function saveRecords(){LS.set('records',records)}
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+
+/* ---------- state ---------- */
+const S = {tab:'add', editId:null, search:{mode:settings.lastSearchMode||'catno',q:'',results:null,loading:false,err:''}, filter:{dest:'all',owner:'all',status:'all',q:''}};
+
+/* ---------- hulpjes ---------- */
+const $ = s=>document.querySelector(s);
+const esc = s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur = v=>v==null||v===''||isNaN(v)?'–':'€ '+Number(v).toFixed(2).replace('.',',');
+const round50 = v=>Math.max(1,Math.round(v*2)/2);
+const uid = ()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const parseNum = s=>{if(s==null)return null;const n=parseFloat(String(s).replace(',','.'));return isNaN(n)?null:n};
+let toastT;
+function toast(msg){let t=$('.toast');if(!t){t=document.createElement('div');t.className='toast';document.body.appendChild(t)}t.textContent=msg;clearTimeout(toastT);toastT=setTimeout(()=>t.remove(),3200)}
+
+/* ---------- Discogs API ---------- */
+async function api(path,opt={}){
+  if(!settings.token) throw new Error('Nog geen Discogs-token ingesteld (zie Instellingen).');
+  const url = new URL(API+path);
+  url.searchParams.set('token',settings.token);
+  let res;
+  if(opt.method==='POST'){
+    try{
+      res = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(opt.body)});
+    }catch(e){
+      // fallback zonder preflight
+      const form = new URLSearchParams();
+      for(const [k,v] of Object.entries(opt.body)) form.set(k,String(v));
+      res = await fetch(url,{method:'POST',body:form});
+    }
+  } else {
+    res = await fetch(url);
+  }
+  if(res.status===429) throw new Error('Discogs: even te veel verzoeken, wacht een minuutje.');
+  if(res.status===204) return {};
+  let data=null; try{data=await res.json()}catch(e){}
+  if(!res.ok){const m=(data&&data.message)||res.statusText||('fout '+res.status);const err=new Error('Discogs: '+m);err.status=res.status;throw err}
+  return data;
+}
+async function loadRelease(rec){
+  const id = rec.releaseId;
+  const [rel,stats,sugg] = await Promise.allSettled([
+    api('/releases/'+id+'?curr_abbr=EUR'),
+    api('/marketplace/stats/'+id+'?curr_abbr=EUR'),
+    api('/marketplace/price_suggestions/'+id)
+  ]);
+  if(rel.status==='fulfilled'){
+    const r=rel.value;
+    rec.artist = r.artists_sort || (r.artists||[]).map(a=>a.name).join(', ');
+    rec.title = r.title; rec.year = r.year||rec.year; rec.country = r.country||rec.country;
+    rec.label = (r.labels||[]).map(l=>l.name).filter((v,i,a)=>a.indexOf(v)===i).join(' / ');
+    rec.catno = (r.labels||[]).map(l=>l.catno).filter((v,i,a)=>a.indexOf(v)===i).join(' / ');
+    rec.format = (r.formats||[]).map(f=>[f.qty>1?f.qty+'×':'',f.name,(f.descriptions||[]).join(', ')].join(' ').trim()).join(' + ');
+    rec.isSingle = /(\b7"|Single|EP\b|45 RPM)/i.test(rec.format) && !/\bLP\b/.test(rec.format);
+    rec.identifiers = (r.identifiers||[]).map(i=>(i.type||'')+(i.description?' ('+i.description+')':'')+': '+i.value);
+    rec.uri = r.uri; rec.want = r.community&&r.community.want; rec.have = r.community&&r.community.have;
+    if(!rec.thumb && r.images && r.images[0]) rec.thumb = r.images[0].uri150;
+    rec.genres = (r.genres||[]).concat(r.styles||[]);
+  } else throw rel.reason;
+  if(stats.status==='fulfilled'){const s=stats.value;rec.lowest = s.lowest_price?s.lowest_price.value:null;rec.numForSale=s.num_for_sale;rec.blocked=!!s.blocked_from_sale}
+  rec.suggestions = null; rec.suggErr = '';
+  if(sugg.status==='fulfilled'){rec.suggestions={};for(const [k,v] of Object.entries(sugg.value||{})) rec.suggestions[k]=v.value}
+  else rec.suggErr = sugg.reason&&sugg.reason.message||'';
+  rec.fetched = new Date().toISOString();
+}
+
+/* ---------- logica ---------- */
+function suggestionFor(rec){return rec.suggestions&&rec.media?rec.suggestions[COND[rec.media]]:null}
+function proposal(rec){const s=suggestionFor(rec);if(s==null)return null;return round50(s*0.85)}
+function manyWants(rec){return (rec.want||0)>=150 || ((rec.want||0)>20 && (rec.want||0)>(rec.have||0))}
+function adviseDest(rec){
+  const p = rec.price!=null?rec.price:proposal(rec);
+  const art=(rec.artist||'').toLowerCase();
+  if(/\bkiss\b/.test(art)) return ['discogs','Kiss verkoopt online goed'];
+  if(p==null) return manyWants(rec)?['beurs','Nog geen prijs, wel gewild']:[null,'Eerst een prijs bepalen'];
+  if(p>=25) return ['apart','Mogelijk €25+: apart leggen en eerst invoeren'];
+  if(['G','F','P'].includes(rec.media) && p<5) return ['plato','Slechte staat en lage prijs'];
+  if(rec.isSingle){ if(p>=5) return ['discogs','Single vanaf ~€5'] }
+  else { if(p>=10) return ['discogs','Lp vanaf ~€10']; if(p>=8&&manyWants(rec)) return ['discogs','€8+ met veel wants'] }
+  if(p>=5) return ['beurs','Minstens ~€5'];
+  if(manyWants(rec)) return ['beurs','Onder €5 maar gewild'];
+  return ['plato','Onder ~€5 zonder duidelijke vraag'];
+}
+function needsListen(rec){const p=rec.price!=null?rec.price:proposal(rec);return p!=null&&p>=15&&rec.graded!=='played'}
+function buildComment(rec){
+  const parts=[];
+  if(rec.sticker) parts.push(rec.sticker.replace(/\.?$/,'.'));
+  for(const [k,,en] of NOTES) if((rec.notes||[]).includes(k)) parts.push(en);
+  if(rec.graded==='played'){
+    const snd=SOUND.filter(s=>(rec.sound||[]).includes(s[0])).map(s=>s[2]);
+    parts.push(snd.length?'Play graded. '+snd.join(' '):'Play graded.');
+  } else parts.push('Visually graded.');
+  if(rec.extra) parts.push(rec.extra.trim().replace(/\.?$/,'.'));
+  if(settings.closing) parts.push(settings.closing.trim());
+  return parts.join(' ');
+}
+function stickerIdeas(rec){
+  const ideas=[];
+  if(rec.country && !/Netherlands|Europe|Unknown/i.test(rec.country)) ideas.push(rec.country+' pressing');
+  if(rec.year && rec.year<1980) ideas.push('Original '+rec.year+' pressing');
+  if(/Promo/i.test(rec.format||'')) ideas.push('Promo copy');
+  if(/Gatefold/i.test(rec.format||'')) ideas.push('Gatefold sleeve');
+  if((rec.notes||[]).includes('insert')) ideas.push('With insert');
+  if((rec.notes||[]).includes('inner')) ideas.push('Original inner sleeve');
+  if(/Colou?red|Red|Blue|Green|Yellow|Clear|Marbled/i.test(rec.format||'')) ideas.push('Coloured vinyl');
+  return ideas;
+}
+function getRec(id){return records.find(r=>r.id===id)}
+function newRec(base){
+  return Object.assign({id:uid(),created:new Date().toISOString(),releaseId:null,artist:'',title:'',label:'',catno:'',country:'',year:null,format:'',isSingle:false,
+    media:null,sleeve:null,graded:'visual',notes:[],sound:[],extra:'',sticker:'',price:null,dest:null,owner:settings.defaultOwner,status:'nieuw',
+    comment:'',commentManual:false,listingId:null,soldPrice:null,soldDate:null},base||{});
+}
+
+/* ---------- render ---------- */
+function render(){
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab&&!S.editId));
+  if(S.editId) return renderEditor();
+  if(S.tab==='add') return renderAdd();
+  if(S.tab==='list') return renderList();
+  return renderSettings();
+}
+function setTop(html){$('#top').innerHTML=html}
+
+function renderAdd(){
+  setTop('<h1>Plaat toevoegen</h1>');
+  const s=S.search;
+  let h='';
+  if(!settings.token) h+='<div class="alert warn">Vul eerst je Discogs-token in bij <a href="#" data-act="tab" data-tab="settings">Instellingen</a>.</div>';
+  h+='<div class="card"><div class="seg" id="mode">'+[['catno','Catalogusnr.'],['barcode','Barcode'],['q','Artiest / titel']].map(([v,l])=>`<button data-act="mode" data-v="${v}" class="${s.mode===v?'on':''}">${l}</button>`).join('')+'</div>'
+   +`<form id="sf" class="row" style="margin-top:10px"><input class="grow" id="sq" value="${esc(s.q)}" placeholder="${s.mode==='catno'?'bv. SHVL 804':s.mode==='barcode'?'cijfers onder de streepjescode':'artiest en/of titel'}" autocomplete="off" autocapitalize="off" ${s.mode==='barcode'?'inputmode="numeric"':''}><button class="btn primary" type="submit">Zoek</button></form>`
+   +`<div class="row" style="margin-top:10px"><button class="btn small" data-act="scan">Scan barcode</button><button class="btn small" data-act="manual">Zonder Discogs</button></div></div>`;
+  if(s.loading) h+='<div class="card"><span class="spin"></span> Zoeken…</div>';
+  else if(s.err) h+='<div class="alert bad">'+esc(s.err)+'</div>';
+  else if(s.results){
+    if(!s.results.length) h+='<div class="card empty">Niets gevonden. Probeer het catalogusnummer zonder spaties of streepjes, of zoek op artiest.</div>';
+    else h+='<div class="card"><h2>'+s.results.length+' persingen, tik de juiste aan</h2>'+s.results.map(r=>`<div class="res" data-act="pick" data-id="${r.id}">
+      ${r.thumb?`<img src="${esc(r.thumb)}" alt="" loading="lazy">`:'<div class="thumb"></div>'}
+      <div class="grow"><div class="t">${esc(r.title)}</div><div class="m">${esc([(r.label||[])[0],r.catno].filter(Boolean).join(' · '))}</div>
+      <div class="m">${esc([r.country,r.year,(r.format||[]).join(', ')].filter(Boolean).join(' · '))}</div>
+      ${r.community?`<div class="m">${r.community.want} wants · ${r.community.have} haves</div>`:''}</div></div>`).join('')+'</div>';
+  }
+  const recent=records.slice(-3).reverse();
+  if(recent.length && !s.results) h+='<div class="card"><h2>Laatst ingevoerd</h2>'+recent.map(rowHtml).join('')+'</div>';
+  $('#main').innerHTML=h;
+  $('#sf').onsubmit=e=>{e.preventDefault();S.search.q=$('#sq').value.trim();doSearch()};
+}
+async function doSearch(){
+  const s=S.search; if(!s.q) return;
+  s.loading=true;s.err='';render();
+  try{
+    let q=s.q; const p=new URLSearchParams({type:'release',per_page:'50'});
+    if(s.mode==='barcode') p.set('barcode',q.replace(/\s/g,''));
+    else if(s.mode==='catno') p.set('catno',q);
+    else p.set('q',q);
+    let d=await api('/database/search?'+p);
+    let res=d.results||[];
+    if(!res.length && s.mode==='catno'){ // probeer zonder spaties/streepjes en als vrije zoekterm
+      const p2=new URLSearchParams({type:'release',per_page:'50',q:q});
+      d=await api('/database/search?'+p2); res=d.results||[];
+    }
+    // vinyl eerst
+    res.sort((a,b)=>((b.format||[]).includes('Vinyl'))-((a.format||[]).includes('Vinyl')));
+    s.results=res;
+  }catch(e){s.err=e.message}
+  s.loading=false;render();
+}
+async function pick(id){
+  const r=(S.search.results||[]).find(x=>String(x.id)===String(id));
+  const rec=newRec({releaseId:Number(id),thumb:r&&r.thumb,title:r&&r.title,year:r&&Number(r.year)||null,country:r&&r.country});
+  rec.loading=true;
+  records.push(rec);saveRecords();
+  S.editId=rec.id;render();window.scrollTo(0,0);
+  try{await loadRelease(rec)}catch(e){rec.loadErr=e.message}
+  rec.loading=false;
+  if(!rec.commentManual) rec.comment=buildComment(rec);
+  saveRecords(); if(S.editId===rec.id) render();
+}
+
+function renderEditor(){
+  const rec=getRec(S.editId); if(!rec){S.editId=null;return render()}
+  setTop('<button class="btn small" data-act="back">‹ Terug</button><h1>'+esc(rec.artist||'Plaat')+'</h1>');
+  const sug=suggestionFor(rec), prop=proposal(rec), [adv,advWhy]=adviseDest(rec);
+  let h='';
+  // kop
+  h+=`<div class="card"><div class="row" style="align-items:flex-start">${rec.thumb?`<img class="thumb" src="${esc(rec.thumb)}" alt="">`:'<div class="thumb"></div>'}<div class="grow">`;
+  if(rec.releaseId){
+    h+=`<div style="font-weight:700">${esc(rec.artist)} – ${esc(rec.title)}</div><div class="small muted">${esc([rec.label,rec.catno].filter(Boolean).join(' · '))}</div><div class="small muted">${esc([rec.country,rec.year,rec.format].filter(Boolean).join(' · '))}</div>`;
+    h+=`<div class="small" style="margin-top:4px">${rec.uri?`<a href="${esc(rec.uri)}" target="_blank" rel="noopener">Op Discogs</a> · `:''}<a href="https://www.discogs.com/sell/history/${rec.releaseId}" target="_blank" rel="noopener">Verkoopgeschiedenis</a></div>`;
+  } else {
+    h+=`<input data-f="artist" placeholder="Artiest" value="${esc(rec.artist)}"><input data-f="title" placeholder="Titel" value="${esc(rec.title)}" style="margin-top:6px"><div class="seg" style="margin-top:8px"><button data-act="single" data-v="0" class="${!rec.isSingle?'on':''}">Lp</button><button data-act="single" data-v="1" class="${rec.isSingle?'on':''}">Single</button></div>`;
+  }
+  h+='</div></div>';
+  if(rec.loading) h+='<div class="small" style="margin-top:8px"><span class="spin"></span> Gegevens en prijzen ophalen…</div>';
+  if(rec.loadErr) h+=`<div class="alert bad">${esc(rec.loadErr)} <button class="btn small" data-act="reload">Opnieuw</button></div>`;
+  if(rec.identifiers&&rec.identifiers.length) h+=`<details style="margin-top:8px"><summary>Matrix / barcodes (${rec.identifiers.length})</summary><div class="idents">${rec.identifiers.map(esc).join('<br>')}</div></details>`;
+  h+='</div>';
+
+  // staat
+  h+='<div class="card"><h2>Staat</h2><label class="f">Plaat</label><div class="seg">'+MEDIA.map(([k])=>`<button data-act="media" data-v="${k}" class="${rec.media===k?'on':''}">${k}</button>`).join('')+'</div>'
+   +'<label class="f">Hoes</label><div class="seg">'+SLEEVE.map(([k])=>`<button data-act="sleeve" data-v="${k}" class="${rec.sleeve===k?'on':''}">${k}</button>`).join('')+'</div>'
+   +`<label class="f">Hoe beoordeeld</label><div class="seg"><button data-act="graded" data-v="visual" class="${rec.graded!=='played'?'on':''}">Visually graded</button><button data-act="graded" data-v="played" class="${rec.graded==='played'?'on':''}">Beluisterd</button></div>`;
+  if(rec.graded==='played') h+='<label class="f">Hoe klonk hij</label><div class="chips">'+SOUND.map(([k,l])=>`<button data-act="sound" data-v="${k}" class="${(rec.sound||[]).includes(k)?'on':''}">${l}</button>`).join('')+'</div>';
+  h+='<label class="f">Opmerkingen</label><div class="chips">'+NOTES.map(([k,l])=>`<button data-act="note" data-v="${k}" class="${(rec.notes||[]).includes(k)?'on':''}">${l}</button>`).join('')+'</div>'
+   +`<label class="f">Extra opmerking (Engels)</label><input data-f="extra" value="${esc(rec.extra)}" placeholder="bv. Small dent top right corner">`;
+  h+='</div>';
+
+  // prijs
+  h+='<div class="card"><h2>Prijs</h2>';
+  if(rec.releaseId){
+    h+=`<div class="stats">
+      <div class="stat"><b>${sug!=null?eur(sug):'–'}</b><span>Discogs-advies ${rec.media?esc(rec.media):'(kies staat)'}</span></div>
+      <div class="stat"><b>${eur(rec.lowest)}</b><span>Laagste te koop${rec.numForSale!=null?' ('+rec.numForSale+')':''}</span></div>
+      <div class="stat"><b>${rec.want!=null?rec.want:'–'}</b><span>Wants</span></div>
+      <div class="stat"><b>${rec.have!=null?rec.have:'–'}</b><span>Haves</span></div></div>`;
+    if(rec.suggErr) h+=`<div class="small muted" style="margin-top:6px">Geen prijsadvies: ${esc(rec.suggErr)}</div>`;
+    if(rec.blocked) h+='<div class="alert bad">Deze release mag niet verkocht worden op Discogs.</div>';
+    h+=`<div class="small muted" style="margin-top:8px">Het advies ligt vaak boven wat echt verkocht wordt. Check bij twijfel de <a href="https://www.discogs.com/sell/history/${rec.releaseId}" target="_blank" rel="noopener">verkoopgeschiedenis</a>.</div>`;
+  }
+  h+=`<label class="f">Vraagprijs</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="price" inputmode="decimal" value="${rec.price!=null?String(rec.price).replace('.',','):''}" placeholder="${prop!=null?String(prop).replace('.',','):'0,00'}">`
+   +(prop!=null?`<button class="btn small" data-act="useprop">Voorstel ${eur(prop)}</button>`:'')+'</div>';
+  if(needsListen(rec)) h+='<div class="alert warn"><b>Eerst luisteren.</b> Deze plaat zit rond €15 of meer. Speel hem af en zet de beoordeling op "Beluisterd".</div>';
+  h+='</div>';
+
+  // bestemming
+  h+='<div class="card"><h2>Bestemming</h2><div class="seg dest">'+DEST.map(([k,l])=>`<button data-act="dest" data-v="${k}" class="${rec.dest===k?'on':''}">${l}</button>`).join('')+'</div>';
+  if(adv) h+=`<div class="small muted" style="margin-top:6px">Advies: <b>${esc(DEST.find(d=>d[0]===adv)[1])}</b> (${esc(advWhy)})${rec.dest!==adv?` <a href="#" data-act="dest" data-v="${adv}">overnemen</a>`:''}</div>`;
+  h+=`<label class="f">Van wie</label><div class="seg"><button data-act="owner" data-v="hj" class="${rec.owner==='hj'?'on':''}">hj · Hans-Jan</button><button data-act="owner" data-v="md" class="${rec.owner==='md'?'on':''}">md · Marije &amp; Daniel</button></div></div>`;
+
+  // listing
+  const ideas=stickerIdeas(rec);
+  h+='<div class="card"><h2>Sticker &amp; commentaar</h2>'
+   +`<label class="f">Verkoopargument voor de sticker</label><input data-f="sticker" value="${esc(rec.sticker)}" placeholder="bv. Australian pressing">`;
+  if(ideas.length) h+='<div class="chips" style="margin-top:6px">'+ideas.map(i=>`<button data-act="idea" data-v="${esc(i)}">${esc(i)}</button>`).join('')+'</div>';
+  h+=`<label class="f">Commentaar op Discogs <span id="cc">(${(rec.comment||'').length} tekens)</span></label><textarea data-f="comment" id="comment">${esc(rec.comment)}</textarea>`
+   +`<div class="row small" style="margin-top:4px"><span class="grow muted">${rec.commentManual?'Zelf aangepast.':'Wordt automatisch bijgewerkt.'}</span>${rec.commentManual?'<button class="btn small" data-act="regen">Opnieuw opbouwen</button>':''}</div>`
+   +`<div class="small muted" style="margin-top:6px">Private comment: <b>${esc(rec.owner)}</b></div></div>`;
+
+  // discogs actie
+  h+='<div class="card"><h2>Status</h2>';
+  h+=`<div class="seg">${Object.entries(STATUS).map(([k,l])=>`<button data-act="status" data-v="${k}" class="${rec.status===k?'on':''}">${l}</button>`).join('')}</div>`;
+  if(rec.listingId) h+=`<div class="alert ok">Draft staat klaar op Discogs (listing ${esc(rec.listingId)}). <a href="https://www.discogs.com/sell/manage?status=Draft" target="_blank" rel="noopener">Naar je Drafts</a>. Foto's, sticker en For Sale doe je zelf.</div>`;
+  if(rec.status==='verkocht') h+=`<label class="f">Verkocht voor</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="soldPrice" inputmode="decimal" value="${rec.soldPrice!=null?String(rec.soldPrice).replace('.',','):''}" placeholder="${rec.price!=null?String(rec.price).replace('.',','):''}"></div>`;
+  const canDraft=rec.releaseId&&!rec.listingId&&(rec.dest==='discogs'||rec.dest==='apart');
+  if(canDraft){
+    const missing=[!rec.media&&'staat plaat',!rec.sleeve&&'staat hoes',rec.price==null&&'prijs'].filter(Boolean);
+    h+=`<button class="btn primary" style="width:100%;margin-top:12px" data-act="draft" ${missing.length?'disabled':''}>Zet als Draft op Discogs</button>`;
+    if(missing.length) h+=`<div class="small muted" style="margin-top:4px">Nog nodig: ${missing.join(', ')}.</div>`;
+  }
+  h+=`<div class="row" style="margin-top:12px"><button class="btn grow" data-act="back">Klaar</button><button class="btn danger" data-act="del">Verwijderen</button></div></div>`;
+  $('#main').innerHTML=h;
+}
+
+function rowHtml(r){
+  const price=r.status==='verkocht'&&r.soldPrice!=null?r.soldPrice:r.price;
+  return `<div class="res" data-act="edit" data-id="${r.id}">${r.thumb?`<img src="${esc(r.thumb)}" alt="" loading="lazy">`:'<div class="thumb"></div>'}
+  <div class="grow"><div class="t">${esc(r.artist||'?')} – ${esc(r.title||'')}</div>
+  <div class="m">${esc([r.media&&r.sleeve?r.media+'/'+r.sleeve:r.media,r.catno,r.owner].filter(Boolean).join(' · '))}</div>
+  <div class="m" style="margin-top:3px">${r.dest?`<span class="badge ${r.dest}">${esc(DEST.find(d=>d[0]===r.dest)[1])}</span> `:''}${r.status!=='nieuw'?`<span class="tag ${r.status==='draft'?'draft':'sold'}">${esc(STATUS[r.status])}</span>`:''}</div></div>
+  <div style="font-weight:700;white-space:nowrap">${eur(price)}</div></div>`;
+}
+function filtered(){
+  const f=S.filter,q=f.q.toLowerCase();
+  return records.filter(r=>(f.dest==='all'||r.dest===f.dest||(f.dest==='none'&&!r.dest))&&(f.owner==='all'||r.owner===f.owner)&&(f.status==='all'||r.status===f.status)
+    &&(!q||[r.artist,r.title,r.catno,r.label].join(' ').toLowerCase().includes(q))).slice().reverse();
+}
+function renderList(){
+  setTop('<h1>Overzicht</h1><button class="btn small" data-act="export">Exporteren</button>');
+  const f=S.filter, list=filtered();
+  const seg=(key,opts)=>'<div class="seg" style="margin-top:8px">'+opts.map(([v,l])=>`<button data-act="filter" data-k="${key}" data-v="${v}" class="${f[key]===v?'on':''}">${l}</button>`).join('')+'</div>';
+  let h='<div class="card">'+`<input id="fq" placeholder="Zoek in je platen" value="${esc(f.q)}">`
+   +seg('dest',[['all','Alles']].concat(DEST))+seg('owner',[['all','Iedereen'],['hj','hj'],['md','md']])+seg('status',[['all','Elke status']].concat(Object.entries(STATUS)))+'</div>';
+  const sum=list.reduce((a,r)=>a+(r.price||0),0);
+  h+=`<div class="card"><div class="sum"><span>${list.length} platen</span><b>${eur(sum)}</b></div>`;
+  // afrekening Hans-Jan
+  const sold=records.filter(r=>r.status==='verkocht'&&r.owner==='hj');
+  const soldSum=sold.reduce((a,r)=>a+(r.soldPrice!=null?r.soldPrice:(r.price||0)),0);
+  h+=`<div class="sum small muted"><span>Verkocht van Hans-Jan (${sold.length})</span><span>${eur(soldSum)} → zijn helft ${eur(soldSum/2)}</span></div></div>`;
+  h+= list.length?'<div class="card">'+list.map(rowHtml).join('')+'</div>':'<div class="card empty">Nog geen platen hier.</div>';
+  $('#main').innerHTML=h;
+  const fq=$('#fq'); fq.oninput=()=>{S.filter.q=fq.value;const pos=fq.selectionStart;renderList();const n=$('#fq');n.focus();n.setSelectionRange(pos,pos)};
+}
+function renderSettings(){
+  setTop('<h1>Instellingen</h1>');
+  let h='<div class="card"><h2>Discogs</h2>'
+   +'<label class="f">Persoonlijk token</label><input id="tok" type="password" autocomplete="off" value="'+esc(settings.token)+'" placeholder="Plak hier je token">'
+   +'<div class="small muted" style="margin-top:4px">Te vinden op discogs.com → Settings → Developers → Generate new token. Het token blijft alleen op dit toestel.</div>'
+   +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savetok">Opslaan en testen</button><span class="small" id="tokres">'+(settings.username?'Verbonden als <b>'+esc(settings.username)+'</b>':'')+'</span></div></div>';
+  h+='<div class="card"><h2>Standaarden voor Drafts</h2>'
+   +`<div class="row"><span class="grow">Biedingen toestaan</span><div class="seg"><button data-act="offers" data-v="1" class="${settings.allowOffers?'on':''}">Ja</button><button data-act="offers" data-v="0" class="${!settings.allowOffers?'on':''}">Nee</button></div></div>`
+   +`<label class="f">Standaard eigenaar nieuwe platen</label><div class="seg"><button data-act="defowner" data-v="hj" class="${settings.defaultOwner==='hj'?'on':''}">hj</button><button data-act="defowner" data-v="md" class="${settings.defaultOwner==='md'?'on':''}">md</button></div>`
+   +`<label class="f">Locatie (privé, optioneel, bv. bak 3)</label><input data-s="location" value="${esc(settings.location)}">`
+   +`<label class="f">Vaste slotzin in commentaar (Engels, optioneel)</label><input data-s="closing" value="${esc(settings.closing)}" placeholder="bv. Shipped from the Netherlands.">`
+   +'</div>';
+  h+='<div class="card"><h2>Gegevens</h2><div class="small muted">Je platen staan alleen op dit toestel. Maak af en toe een back-up.</div>'
+   +'<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn small" data-act="backup">Back-up (JSON)</button><button class="btn small" data-act="csv">Lijst als CSV</button><label class="btn small">Back-up terugzetten<input type="file" id="imp" accept="application/json,.json" style="display:none"></label></div>'
+   +`<div class="small muted" style="margin-top:8px">${records.length} platen opgeslagen.</div></div>`;
+  $('#main').innerHTML=h;
+  $('#imp').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const d=JSON.parse(await file.text());const arr=Array.isArray(d)?d:d.records;if(!Array.isArray(arr))throw new Error('Onbekend bestand');
+    const ids=new Set(records.map(r=>r.id));let n=0;for(const r of arr) if(!ids.has(r.id)){records.push(r);n++}saveRecords();toast(n+' platen teruggezet');render()}catch(err){toast('Terugzetten mislukt: '+err.message)}};
+}
+
+/* ---------- export ---------- */
+function download(name,text,type){
+  const blob=new Blob([text],{type});
+  const file=new File([blob],name,{type});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:name}).catch(()=>{});return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+}
+function csv(list){
+  const cols=[['artist','Artiest'],['title','Titel'],['label','Label'],['catno','Catnr'],['country','Land'],['year','Jaar'],['media','Plaat'],['sleeve','Hoes'],['price','Prijs'],['dest','Bestemming'],['owner','Van'],['status','Status'],['soldPrice','Verkocht voor'],['listingId','Listing'],['releaseId','Release']];
+  const q=v=>{v=v==null?'':String(v);if(typeof v==='string'&&/^\d+\.\d+$/.test(v))v=v.replace('.',',');return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  return '﻿'+cols.map(c=>c[1]).join(';')+'\n'+list.map(r=>cols.map(([k])=>q(r[k])).join(';')).join('\n');
+}
+const stamp=()=>new Date().toISOString().slice(0,10);
+
+/* ---------- draft naar discogs ---------- */
+function confirmDraft(rec){
+  $('#modal').innerHTML=`<div class="overlay" data-act="closemodal"><div class="sheet"><h3>Als Draft op Discogs zetten?</h3>
+   <div class="small"><b>${esc(rec.artist)} – ${esc(rec.title)}</b><br>${esc(COND[rec.media])} / ${esc(COND[rec.sleeve])}<br>Prijs ${eur(rec.price)} · biedingen ${settings.allowOffers?'aan':'uit'} · private comment "${esc(rec.owner)}"</div>
+   <div class="alert" style="white-space:pre-wrap">${esc(rec.comment)}</div>
+   <div class="small muted">Hij komt als Draft, niet te koop. Live zetten doe je zelf.</div>
+   <div class="row" style="margin-top:12px"><button class="btn grow" data-act="closemodal">Annuleren</button><button class="btn primary grow" data-act="dodraft">Ja, maak Draft</button></div></div></div>`;
+}
+async function doDraft(rec){
+  const btn=document.querySelector('[data-act=dodraft]'); if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span>'}
+  const body={release_id:rec.releaseId,condition:COND[rec.media],sleeve_condition:COND[rec.sleeve],price:rec.price,comments:rec.comment||'',allow_offers:!!settings.allowOffers,status:'Draft',external_id:rec.owner};
+  if(settings.location) body.location=settings.location;
+  try{
+    const res=await api('/marketplace/listings',{method:'POST',body});
+    const id=res.listing_id; if(!id) throw new Error('Geen listing-id terug van Discogs');
+    rec.listingId=String(id); rec.status='draft'; saveRecords();
+    // controleren dat hij echt Draft is
+    try{
+      const l=await api('/marketplace/listings/'+id+'?curr_abbr=EUR');
+      if(l.status!=='Draft'){
+        await api('/marketplace/listings/'+id,{method:'POST',body:Object.assign({},body,{status:'Draft'})});
+        toast('Let op: status was '+l.status+', teruggezet naar Draft');
+      } else toast('Draft aangemaakt');
+    }catch(e){toast('Draft aangemaakt (controle lukte niet)')}
+  }catch(e){toast(e.message)}
+  $('#modal').innerHTML='';render();
+}
+
+/* ---------- scanner ---------- */
+let scanStop=null;
+async function openScanner(){
+  $('#modal').innerHTML=`<div class="overlay"><div class="sheet"><h3>Scan de barcode</h3><video class="scan" id="vid" playsinline muted></video><div class="small muted" id="scanmsg" style="margin:8px 0">Camera starten…</div><button class="btn" style="width:100%" data-act="closescan">Sluiten</button></div></div>`;
+  const vid=$('#vid'),msg=$('#scanmsg');
+  const found=code=>{closeScanner();S.search.mode='barcode';S.search.q=code;settings.lastSearchMode='barcode';saveSettings();doSearch()};
+  try{
+    if('BarcodeDetector' in window){
+      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+      vid.srcObject=stream;await vid.play();msg.textContent='Houd de streepjescode in beeld.';
+      const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39']});
+      let alive=true;scanStop=()=>{alive=false;stream.getTracks().forEach(t=>t.stop())};
+      const loop=async()=>{if(!alive)return;try{const c=await det.detect(vid);if(c.length)return found(c[0].rawValue)}catch(e){}setTimeout(loop,250)};loop();
+    } else {
+      if(!window.ZXing){await new Promise((ok,bad)=>{const s=document.createElement('script');s.src='https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';s.onload=ok;s.onerror=()=>bad(new Error('Scanner kon niet laden'));document.head.appendChild(s)})}
+      const reader=new ZXing.BrowserMultiFormatReader();
+      scanStop=()=>reader.reset();
+      msg.textContent='Houd de streepjescode in beeld.';
+      await reader.decodeFromConstraints({video:{facingMode:'environment'}},vid,(result)=>{if(result)found(result.getText())});
+    }
+  }catch(e){msg.textContent='Camera lukt niet: '+e.message+'. Typ de cijfers dan in.'}
+}
+function closeScanner(){try{scanStop&&scanStop()}catch(e){}scanStop=null;$('#modal').innerHTML=''}
+
+/* ---------- events ---------- */
+document.addEventListener('click',async e=>{
+  const el=e.target.closest('[data-act],[data-tab]'); if(!el) return;
+  if(el.dataset.tab&&!el.dataset.act){S.tab=el.dataset.tab;S.editId=null;render();window.scrollTo(0,0);return}
+  e.preventDefault();
+  const a=el.dataset.act,v=el.dataset.v,rec=S.editId&&getRec(S.editId);
+  const touch=()=>{if(rec){rec.updated=new Date().toISOString();if(!rec.commentManual)rec.comment=buildComment(rec);saveRecords()}render()};
+  const toggle=(arr,x)=>arr.includes(x)?arr.filter(y=>y!==x):arr.concat(x);
+  switch(a){
+    case 'tab':S.tab=el.dataset.tab;S.editId=null;render();break;
+    case 'mode':S.search.mode=v;settings.lastSearchMode=v;saveSettings();S.search.q=$('#sq').value;render();$('#sq').focus();break;
+    case 'scan':openScanner();break;
+    case 'closescan':closeScanner();break;
+    case 'manual':{const r=newRec();records.push(r);saveRecords();S.editId=r.id;render();window.scrollTo(0,0);break}
+    case 'pick':pick(el.dataset.id);break;
+    case 'edit':S.editId=el.dataset.id;render();window.scrollTo(0,0);break;
+    case 'back':S.editId=null;render();break;
+    case 'reload':rec.loadErr='';rec.loading=true;render();try{await loadRelease(rec)}catch(err){rec.loadErr=err.message}rec.loading=false;touch();break;
+    case 'media':rec.media=v;touch();break;
+    case 'sleeve':rec.sleeve=v;touch();break;
+    case 'graded':rec.graded=v;touch();break;
+    case 'sound':rec.sound=toggle(rec.sound||[],v);touch();break;
+    case 'note':rec.notes=toggle(rec.notes||[],v);touch();break;
+    case 'single':rec.isSingle=v==='1';touch();break;
+    case 'useprop':rec.price=proposal(rec);touch();break;
+    case 'dest':rec.dest=v;touch();break;
+    case 'owner':rec.owner=v;touch();break;
+    case 'idea':rec.sticker=v;touch();break;
+    case 'regen':rec.commentManual=false;touch();break;
+    case 'status':rec.status=v;touch();break;
+    case 'draft':confirmDraft(rec);break;
+    case 'dodraft':doDraft(rec);break;
+    case 'closemodal':if(el.classList.contains('overlay')&&e.target!==el)break;$('#modal').innerHTML='';break;
+    case 'del':if(el.dataset.sure){records=records.filter(r=>r.id!==rec.id);saveRecords();S.editId=null;render()}else{el.dataset.sure='1';el.textContent='Zeker weten?'}break;
+    case 'filter':S.filter[el.dataset.k]=v;render();break;
+    case 'export':case 'csv':download('werkbak-'+(a==='export'?'overzicht':'alles')+'-'+stamp()+'.csv',csv(a==='export'?filtered():records),'text/csv');break;
+    case 'backup':download('werkbak-backup-'+stamp()+'.json',JSON.stringify({version:1,exported:new Date().toISOString(),records},null,1),'application/json');break;
+    case 'offers':settings.allowOffers=v==='1';saveSettings();render();break;
+    case 'defowner':settings.defaultOwner=v;saveSettings();render();break;
+    case 'savetok':{
+      settings.token=$('#tok').value.trim();settings.username='';saveSettings();
+      const out=$('#tokres');out.innerHTML='<span class="spin"></span>';
+      try{const me=await api('/oauth/identity');settings.username=me.username;saveSettings();out.innerHTML='Verbonden als <b>'+esc(me.username)+'</b>'}
+      catch(err){out.innerHTML='<span style="color:var(--bad)">'+esc(err.message==='Failed to fetch'?'Geen verbinding met Discogs':err.message)+'</span>'}
+      break}
+  }
+});
+document.addEventListener('input',e=>{
+  const el=e.target;
+  if(el.dataset.s){settings[el.dataset.s]=el.value;saveSettings();return}
+  const f=el.dataset.f; if(!f||!S.editId) return;
+  const rec=getRec(S.editId);
+  if(f==='price'||f==='soldPrice') rec[f]=parseNum(el.value);
+  else rec[f]=el.value;
+  if(f==='comment'){rec.commentManual=true;const cc=$('#cc');if(cc)cc.textContent='('+el.value.length+' tekens)'}
+  else if(!rec.commentManual){rec.comment=buildComment(rec);const c=$('#comment');if(c)c.value=rec.comment}
+  rec.updated=new Date().toISOString();saveRecords();
+});
+// prijs/naam wijzigen beïnvloedt advies: hertekenen bij verlaten veld
+document.addEventListener('change',e=>{const f=e.target.dataset&&e.target.dataset.f;if(S.editId&&['price','artist','title','sticker','comment'].includes(f))render()});
+
+if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(!settings.token) S.tab='settings';
+render();
+</script>
+</body>
+</html>
