@@ -132,21 +132,24 @@ const SOUND = [
   ['noskip','Geen tikken/skips','No skips or jumps.'],
 ];
 const DEST = [['discogs','Discogs'],['beurs','Beurs'],['plato','Plato'],['apart','Apart leggen']];
-const STATUS = {nieuw:'Nieuw', draft:'Draft op Discogs', verkocht:'Verkocht'};
+const STATUS = {nieuw:'Nieuw', draft:'Draft op Discogs', tekoop:'Te koop', verkocht:'Verkocht'};
+const DEFAULT_OWNERS = [{code:'hj',name:'Hans-Jan',share:50},{code:'md',name:'Marije & Daniel',share:0},{code:'rene',name:'René',share:50}];
 
 /* ---------- opslag ---------- */
 const LS = {
   get(k,d){try{const v=localStorage.getItem('werkbak.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
   set(k,v){try{localStorage.setItem('werkbak.'+k,JSON.stringify(v))}catch(e){toast('Opslaan mislukt: '+e.message)}}
 };
-let settings = Object.assign({token:'',username:'',allowOffers:true,location:'',defaultOwner:'hj',closing:'',lastSearchMode:'catno'}, LS.get('settings',{}));
+let settings = Object.assign({token:'',username:'',allowOffers:true,location:'',defaultOwner:'hj',closing:'',lastSearchMode:'catno',owners:DEFAULT_OWNERS,lastBackup:null,beurs:false,lastSync:null}, LS.get('settings',{}));
+const owners=()=>settings.owners&&settings.owners.length?settings.owners:DEFAULT_OWNERS;
+const ownerName=c=>{const o=owners().find(o=>o.code===c);return o?o.name:(c||'onbekend')};
 let records = LS.get('records',[]);
 function saveSettings(){LS.set('settings',settings)}
 function saveRecords(){LS.set('records',records)}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 
 /* ---------- state ---------- */
-const S = {tab:'add', editId:null, search:{mode:settings.lastSearchMode||'catno',q:'',results:null,loading:false,err:''}, filter:{dest:'all',owner:'all',status:'all',q:''}};
+const S = {tab:'add', editId:null, busy:false, search:{mode:settings.lastSearchMode||'catno',q:'',results:null,loading:false,err:''}, filter:{dest:'all',owner:'all',status:'all',q:''}};
 
 /* ---------- hulpjes ---------- */
 const $ = s=>document.querySelector(s);
@@ -168,13 +171,10 @@ async function api(path,opt={}){
     try{
       res = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(opt.body)});
     }catch(e){
-      // fallback zonder preflight
-      const form = new URLSearchParams();
-      for(const [k,v] of Object.entries(opt.body)) form.set(k,String(v));
-      res = await fetch(url,{method:'POST',body:form});
+      const err=new Error('Geen antwoord van Discogs');err.network=true;throw err;
     }
   } else {
-    res = await fetch(url);
+    try{res = await fetch(url)}catch(e){const err=new Error('Geen verbinding met Discogs');err.network=true;throw err}
   }
   if(res.status===429) throw new Error('Discogs: even te veel verzoeken, wacht een minuutje.');
   if(res.status===204) return {};
@@ -266,12 +266,23 @@ function render(){
   return renderSettings();
 }
 function setTop(html){$('#top').innerHTML=html}
+const isStandalone=()=>window.navigator.standalone===true||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
+const isIOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function banners(){
+  let h='';
+  if(isIOS()&&!isStandalone()) h+='<div class="alert warn"><b>Open de Werkbak via je beginscherm.</b> In Safari zelf kan iOS je platen na 7 dagen wissen, en het beginscherm-icoon heeft een eigen opslag. Tik op het deel-icoon en kies "Zet op beginscherm".</div>';
+  const days=settings.lastBackup?(Date.now()-new Date(settings.lastBackup))/864e5:Infinity;
+  if(records.length>=5&&days>7) h+=`<div class="alert warn"><b>${settings.lastBackup?'Je laatste back-up is '+Math.floor(days)+' dagen oud.':'Je hebt nog geen back-up gemaakt.'}</b> Je platen staan alleen op dit toestel. <a href="#" data-act="backup">Nu back-up maken</a></div>`;
+  return h;
+}
 
 function renderAdd(){
   setTop('<h1>Plaat toevoegen</h1>');
   const s=S.search;
   let h='';
+  h+=banners();
   if(!settings.token) h+='<div class="alert warn">Vul eerst je Discogs-token in bij <a href="#" data-act="tab" data-tab="settings">Instellingen</a>.</div>';
+  h+=`<div class="card"><div class="row"><div class="grow"><b>Beursmodus</b><div class="small muted">Alleen staat, prijs en eigenaar. Snel een stapel beursplaten prijzen.</div></div><div class="seg"><button data-act="beursmode" data-v="1" class="${settings.beurs?'on':''}">Aan</button><button data-act="beursmode" data-v="0" class="${!settings.beurs?'on':''}">Uit</button></div></div></div>`;
   h+='<div class="card"><div class="seg" id="mode">'+[['catno','Catalogusnr.'],['barcode','Barcode'],['q','Artiest / titel']].map(([v,l])=>`<button data-act="mode" data-v="${v}" class="${s.mode===v?'on':''}">${l}</button>`).join('')+'</div>'
    +`<form id="sf" class="row" style="margin-top:10px"><input class="grow" id="sq" value="${esc(s.q)}" placeholder="${s.mode==='catno'?'bv. SHVL 804':s.mode==='barcode'?'cijfers onder de streepjescode':'artiest en/of titel'}" autocomplete="off" autocapitalize="off" ${s.mode==='barcode'?'inputmode="numeric"':''}><button class="btn primary" type="submit">Zoek</button></form>`
    +`<div class="row" style="margin-top:10px"><button class="btn small" data-act="scan">Scan barcode</button><button class="btn small" data-act="manual">Zonder Discogs</button></div></div>`;
@@ -312,7 +323,7 @@ async function doSearch(){
 }
 async function pick(id){
   const r=(S.search.results||[]).find(x=>String(x.id)===String(id));
-  const rec=newRec({releaseId:Number(id),thumb:r&&r.thumb,title:r&&r.title,year:r&&Number(r.year)||null,country:r&&r.country});
+  const rec=newRec({releaseId:Number(id),thumb:r&&r.thumb,title:r&&r.title,year:r&&Number(r.year)||null,country:r&&r.country,dest:settings.beurs?'beurs':null,quick:!!settings.beurs});
   rec.loading=true;
   records.push(rec);saveRecords();
   S.editId=rec.id;render();window.scrollTo(0,0);
@@ -322,6 +333,7 @@ async function pick(id){
   saveRecords(); if(S.editId===rec.id) render();
 }
 
+function ownerSeg(cur){return '<label class="f">Van wie</label><div class="seg">'+owners().map(o=>`<button data-act="owner" data-v="${esc(o.code)}" class="${cur===o.code?'on':''}">${esc(o.code)} · ${esc(o.name)}</button>`).join('')+'</div>'}
 function renderEditor(){
   const rec=getRec(S.editId); if(!rec){S.editId=null;return render()}
   setTop('<button class="btn small" data-act="back">‹ Terug</button><h1>'+esc(rec.artist||'Plaat')+'</h1>');
@@ -341,6 +353,7 @@ function renderEditor(){
   if(rec.identifiers&&rec.identifiers.length) h+=`<details style="margin-top:8px"><summary>Matrix / barcodes (${rec.identifiers.length})</summary><div class="idents">${rec.identifiers.map(esc).join('<br>')}</div></details>`;
   h+='</div>';
 
+  if(rec.quick) return renderQuick(rec,h,sug,prop);
   // staat
   h+='<div class="card"><h2>Staat</h2><label class="f">Plaat</label><div class="seg">'+MEDIA.map(([k])=>`<button data-act="media" data-v="${k}" class="${rec.media===k?'on':''}">${k}</button>`).join('')+'</div>'
    +'<label class="f">Hoes</label><div class="seg">'+SLEEVE.map(([k])=>`<button data-act="sleeve" data-v="${k}" class="${rec.sleeve===k?'on':''}">${k}</button>`).join('')+'</div>'
@@ -370,7 +383,7 @@ function renderEditor(){
   // bestemming
   h+='<div class="card"><h2>Bestemming</h2><div class="seg dest">'+DEST.map(([k,l])=>`<button data-act="dest" data-v="${k}" class="${rec.dest===k?'on':''}">${l}</button>`).join('')+'</div>';
   if(adv) h+=`<div class="small muted" style="margin-top:6px">Advies: <b>${esc(DEST.find(d=>d[0]===adv)[1])}</b> (${esc(advWhy)})${rec.dest!==adv?` <a href="#" data-act="dest" data-v="${adv}">overnemen</a>`:''}</div>`;
-  h+=`<label class="f">Van wie</label><div class="seg"><button data-act="owner" data-v="hj" class="${rec.owner==='hj'?'on':''}">hj · Hans-Jan</button><button data-act="owner" data-v="md" class="${rec.owner==='md'?'on':''}">md · Marije &amp; Daniel</button></div></div>`;
+  h+=ownerSeg(rec.owner)+'</div>';
 
   // listing
   const ideas=stickerIdeas(rec);
@@ -379,48 +392,85 @@ function renderEditor(){
   if(ideas.length) h+='<div class="chips" style="margin-top:6px">'+ideas.map(i=>`<button data-act="idea" data-v="${esc(i)}">${esc(i)}</button>`).join('')+'</div>';
   h+=`<label class="f">Commentaar op Discogs <span id="cc">(${(rec.comment||'').length} tekens)</span></label><textarea data-f="comment" id="comment">${esc(rec.comment)}</textarea>`
    +`<div class="row small" style="margin-top:4px"><span class="grow muted">${rec.commentManual?'Zelf aangepast.':'Wordt automatisch bijgewerkt.'}</span>${rec.commentManual?'<button class="btn small" data-act="regen">Opnieuw opbouwen</button>':''}</div>`
-   +`<div class="small muted" style="margin-top:6px">Private comment: <b>${esc(rec.owner)}</b></div></div>`;
+   +`<div class="small muted" style="margin-top:6px">External ID op Discogs: <b>${esc(rec.owner)}</b></div></div>`;
 
   // discogs actie
   h+='<div class="card"><h2>Status</h2>';
   h+=`<div class="seg">${Object.entries(STATUS).map(([k,l])=>`<button data-act="status" data-v="${k}" class="${rec.status===k?'on':''}">${l}</button>`).join('')}</div>`;
-  if(rec.listingId) h+=`<div class="alert ok">Draft staat klaar op Discogs (listing ${esc(rec.listingId)}). <a href="https://www.discogs.com/sell/manage?status=Draft" target="_blank" rel="noopener">Naar je Drafts</a>. Foto's, sticker en For Sale doe je zelf.</div>`;
+  if(rec.listingId){
+    h+=`<div class="alert ok">Staat op Discogs (listing ${esc(rec.listingId)}${rec.status==='tekoop'?', te koop':rec.status==='draft'?', Draft':''}). <a href="https://www.discogs.com/sell/manage_edit?item_id=${esc(rec.listingId)}" target="_blank" rel="noopener">Openen op Discogs</a>. Foto's, sticker en For Sale doe je zelf.</div>`;
+    if(rec.status!=='verkocht'&&rec.releaseId) h+=`<button class="btn" style="width:100%;margin-top:4px" data-act="updraft" ${S.busy?'disabled':''}>${rec.dirty?'Wijzigingen bijwerken op Discogs':'Bijwerken op Discogs'}</button>${rec.dirty?'<div class="small muted" style="margin-top:4px">Je hebt prijs, staat of tekst aangepast sinds Discogs het laatst is bijgewerkt.</div>':''}`;
+  }
   if(rec.status==='verkocht') h+=`<label class="f">Verkocht voor</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="soldPrice" inputmode="decimal" value="${rec.soldPrice!=null?String(rec.soldPrice).replace('.',','):''}" placeholder="${rec.price!=null?String(rec.price).replace('.',','):''}"></div>`;
   const canDraft=rec.releaseId&&!rec.listingId&&(rec.dest==='discogs'||rec.dest==='apart');
   if(canDraft){
     const missing=[!rec.media&&'staat plaat',!rec.sleeve&&'staat hoes',rec.price==null&&'prijs'].filter(Boolean);
-    h+=`<button class="btn primary" style="width:100%;margin-top:12px" data-act="draft" ${missing.length?'disabled':''}>Zet als Draft op Discogs</button>`;
+    h+=`<button class="btn primary" style="width:100%;margin-top:12px" data-act="draft" ${missing.length||S.busy?'disabled':''}>Zet als Draft op Discogs</button>`;
     if(missing.length) h+=`<div class="small muted" style="margin-top:4px">Nog nodig: ${missing.join(', ')}.</div>`;
   }
   h+=`<div class="row" style="margin-top:12px"><button class="btn grow" data-act="back">Klaar</button><button class="btn danger" data-act="del">Verwijderen</button></div></div>`;
   $('#main').innerHTML=h;
 }
 
+function renderQuick(rec,h,sug,prop){
+  h+='<div class="card"><h2>Staat</h2><label class="f">Plaat</label><div class="seg">'+MEDIA.slice(0,6).map(([k])=>`<button data-act="media" data-v="${k}" class="${rec.media===k?'on':''}">${k}</button>`).join('')+'</div>'
+   +'<label class="f">Hoes</label><div class="seg">'+SLEEVE.filter(x=>!['F','P','NG'].includes(x[0])).map(([k])=>`<button data-act="sleeve" data-v="${k}" class="${rec.sleeve===k?'on':''}">${k}</button>`).join('')+'</div></div>';
+  h+='<div class="card"><h2>Prijs</h2>';
+  if(rec.releaseId) h+=`<div class="small muted">Advies ${rec.media?esc(rec.media):''}: <b>${eur(sug)}</b> · laagste ${eur(rec.lowest)} · ${rec.want!=null?rec.want:'–'} wants</div>`;
+  const quickPrices=[3,5,7.5,10,12.5,15];
+  h+='<div class="seg" style="margin-top:8px">'+quickPrices.map(p=>`<button data-act="qprice" data-v="${p}" class="${rec.price===p?'on':''}">${eur(p)}</button>`).join('')+'</div>';
+  h+=`<div class="big-price" style="margin-top:8px"><span style="font-size:22px">€</span><input data-f="price" inputmode="decimal" value="${rec.price!=null?String(rec.price).replace('.',','):''}" placeholder="${prop!=null?String(prop).replace('.',','):'0,00'}">`+(prop!=null?`<button class="btn small" data-act="useprop">Voorstel ${eur(prop)}</button>`:'')+'</div>';
+  const [adv,why]=adviseDest(rec);
+  if(adv&&adv!=='beurs') h+=`<div class="alert warn">Advies: <b>${esc(DEST.find(d=>d[0]===adv)[1])}</b> (${esc(why)}). <a href="#" data-act="unquick">Volledig invoeren</a> of <a href="#" data-act="dest" data-v="${adv}">alleen bestemming aanpassen</a>.</div>`;
+  h+='</div><div class="card"><h2>Bestemming</h2><div class="seg dest">'+DEST.map(([k,l])=>`<button data-act="dest" data-v="${k}" class="${rec.dest===k?'on':''}">${l}</button>`).join('')+'</div>'+ownerSeg(rec.owner)+'</div>';
+  h+=`<button class="btn primary" style="width:100%" data-act="nextquick">Volgende plaat</button>
+   <div class="row" style="margin-top:10px"><button class="btn grow small" data-act="unquick">Volledig invoeren</button><button class="btn danger small" data-act="del">Verwijderen</button></div>`;
+  $('#main').innerHTML=h;
+}
 function rowHtml(r){
   const price=r.status==='verkocht'&&r.soldPrice!=null?r.soldPrice:r.price;
   return `<div class="res" data-act="edit" data-id="${r.id}">${r.thumb?`<img src="${esc(r.thumb)}" alt="" loading="lazy">`:'<div class="thumb"></div>'}
   <div class="grow"><div class="t">${esc(r.artist||'?')} – ${esc(r.title||'')}</div>
   <div class="m">${esc([r.media&&r.sleeve?r.media+'/'+r.sleeve:r.media,r.catno,r.owner].filter(Boolean).join(' · '))}</div>
-  <div class="m" style="margin-top:3px">${r.dest?`<span class="badge ${r.dest}">${esc(DEST.find(d=>d[0]===r.dest)[1])}</span> `:''}${r.status!=='nieuw'?`<span class="tag ${r.status==='draft'?'draft':'sold'}">${esc(STATUS[r.status])}</span>`:''}</div></div>
+  <div class="m" style="margin-top:3px">${r.dest&&DEST.find(d=>d[0]===r.dest)?`<span class="badge ${r.dest}">${esc(DEST.find(d=>d[0]===r.dest)[1])}</span> `:''}${r.status!=='nieuw'?`<span class="tag ${r.status==='draft'||r.status==='tekoop'?'draft':'sold'}">${esc(STATUS[r.status]||r.status)}</span>`:''}${r.dirty?' <span class="tag sold">niet bijgewerkt</span>':''}</div></div>
   <div style="font-weight:700;white-space:nowrap">${eur(price)}</div></div>`;
 }
 function filtered(){
   const f=S.filter,q=f.q.toLowerCase();
-  return records.filter(r=>(f.dest==='all'||r.dest===f.dest||(f.dest==='none'&&!r.dest))&&(f.owner==='all'||r.owner===f.owner)&&(f.status==='all'||r.status===f.status)
+  return records.filter(r=>(f.dest==='all'||r.dest===f.dest||(f.dest==='none'&&!r.dest))&&(f.owner==='all'||r.owner===f.owner||(f.owner==='?'&&!owners().find(o=>o.code===r.owner)))&&(f.status==='all'||r.status===f.status)
     &&(!q||[r.artist,r.title,r.catno,r.label].join(' ').toLowerCase().includes(q))).slice().reverse();
 }
 function renderList(){
-  setTop('<h1>Overzicht</h1><button class="btn small" data-act="export">Exporteren</button>');
+  setTop('<h1>Overzicht</h1><button class="btn small" data-act="print">Prijslijst</button><button class="btn small" data-act="export">Excel</button>');
   const f=S.filter, list=filtered();
   const seg=(key,opts)=>'<div class="seg" style="margin-top:8px">'+opts.map(([v,l])=>`<button data-act="filter" data-k="${key}" data-v="${v}" class="${f[key]===v?'on':''}">${l}</button>`).join('')+'</div>';
   let h='<div class="card">'+`<input id="fq" placeholder="Zoek in je platen" value="${esc(f.q)}">`
-   +seg('dest',[['all','Alles']].concat(DEST))+seg('owner',[['all','Iedereen'],['hj','hj'],['md','md']])+seg('status',[['all','Elke status']].concat(Object.entries(STATUS)))+'</div>';
-  const sum=list.reduce((a,r)=>a+(r.price||0),0);
-  h+=`<div class="card"><div class="sum"><span>${list.length} platen</span><b>${eur(sum)}</b></div>`;
-  // afrekening Hans-Jan
-  const sold=records.filter(r=>r.status==='verkocht'&&r.owner==='hj');
-  const soldSum=sold.reduce((a,r)=>a+(r.soldPrice!=null?r.soldPrice:(r.price||0)),0);
-  h+=`<div class="sum small muted"><span>Verkocht van Hans-Jan (${sold.length})</span><span>${eur(soldSum)} → zijn helft ${eur(soldSum/2)}</span></div></div>`;
+   +seg('dest',[['all','Alles']].concat(DEST))+seg('owner',[['all','Iedereen']].concat(owners().map(o=>[o.code,o.code])).concat(records.some(r=>!owners().find(o=>o.code===r.owner))?[['?','onbekend']]:[]))+seg('status',[['all','Elke status']].concat(Object.entries(STATUS)))+'</div>';
+  h+=banners();
+  // totalen per bestemming (nog niet verkocht)
+  const open=list.filter(r=>r.status!=='verkocht');
+  h+='<div class="card"><h2>Nog te verkopen</h2>';
+  for(const [k,l] of DEST.concat([[null,'Zonder bestemming']])){const g=open.filter(r=>(r.dest||null)===k);if(!g.length)continue;
+    h+=`<div class="sum"><span>${k?`<span class="badge ${k}">${esc(l)}</span>`:esc(l)} <span class="muted small">${g.length}×</span></span><b>${k==='plato'?'<span class="muted small">bulk</span>':eur(g.reduce((a,r)=>a+(r.price||0),0))}</b></div>`}
+  if(!open.length) h+='<div class="small muted">Niets.</div>';
+  h+='</div>';
+  // afrekening per eigenaar
+  h+=`<div class="card"><div class="row"><h2 class="grow" style="margin:0">Verkocht &amp; afrekening</h2><button class="btn small" data-act="sync" ${S.busy?'disabled':''}>${S.busy==='sync'?'<span class="spin"></span>':'Ophalen van Discogs'}</button></div>`;
+  if(settings.lastSync) h+=`<div class="small muted" style="margin-top:4px">Laatst opgehaald ${new Date(settings.lastSync).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'})}</div>`;
+  const soldAll=records.filter(r=>r.status==='verkocht');
+  const groups=owners().map(o=>o.code).concat(soldAll.some(r=>!owners().find(o=>o.code===r.owner))?['?']:[]);
+  for(const c of groups){
+    const g=soldAll.filter(r=>c==='?'?!owners().find(o=>o.code===r.owner):r.owner===c); if(!g.length) continue;
+    const sum=g.reduce((a,r)=>a+(r.soldPrice!=null?r.soldPrice:(r.price||0)),0);
+    const o=owners().find(o=>o.code===c);
+    const paid=g.filter(r=>r.settled).reduce((a,r)=>a+(r.soldPrice!=null?r.soldPrice:(r.price||0)),0);
+    h+=`<div class="sum" style="margin-top:6px"><span>${c==='?'?'<b>Eigenaar onbekend</b>':esc(o.name)} <span class="muted small">${g.length}×</span></span><b>${eur(sum)}</b></div>`;
+    if(o&&o.share>0){const due=(sum-paid)*o.share/100;h+=`<div class="sum small muted"><span>${o.share}% voor ${esc(o.name)}${paid?' (al afgerekend '+eur(paid*o.share/100)+')':''}</span><span>nog te betalen <b>${eur(due)}</b></span></div>`;
+      if(due>0) h+=`<div style="text-align:right"><button class="btn small" data-act="settle" data-v="${esc(c)}">Afgerekend met ${esc(o.name)}</button></div>`}
+    if(c==='?') h+='<div class="small muted">Tik deze platen aan in de lijst (filter "onbekend") en kies van wie ze zijn.</div>';
+  }
+  if(!soldAll.length) h+='<div class="small muted" style="margin-top:6px">Nog niets verkocht. Tik op "Ophalen van Discogs" om je bestellingen binnen te halen.</div>';
+  h+=`</div><div class="sum small muted" style="padding:0 4px 8px"><span>${list.length} platen in deze selectie</span><span>${eur(list.reduce((a,r)=>a+(r.price||0),0))}</span></div>`;
   h+= list.length?'<div class="card">'+list.map(rowHtml).join('')+'</div>':'<div class="card empty">Nog geen platen hier.</div>';
   $('#main').innerHTML=h;
   const fq=$('#fq'); fq.oninput=()=>{S.filter.q=fq.value;const pos=fq.selectionStart;renderList();const n=$('#fq');n.focus();n.setSelectionRange(pos,pos)};
@@ -433,13 +483,18 @@ function renderSettings(){
    +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savetok">Opslaan en testen</button><span class="small" id="tokres">'+(settings.username?'Verbonden als <b>'+esc(settings.username)+'</b>':'')+'</span></div></div>';
   h+='<div class="card"><h2>Standaarden voor Drafts</h2>'
    +`<div class="row"><span class="grow">Biedingen toestaan</span><div class="seg"><button data-act="offers" data-v="1" class="${settings.allowOffers?'on':''}">Ja</button><button data-act="offers" data-v="0" class="${!settings.allowOffers?'on':''}">Nee</button></div></div>`
-   +`<label class="f">Standaard eigenaar nieuwe platen</label><div class="seg"><button data-act="defowner" data-v="hj" class="${settings.defaultOwner==='hj'?'on':''}">hj</button><button data-act="defowner" data-v="md" class="${settings.defaultOwner==='md'?'on':''}">md</button></div>`
+   +`<label class="f">Standaard eigenaar nieuwe platen</label><div class="seg">${owners().map(o=>`<button data-act="defowner" data-v="${esc(o.code)}" class="${settings.defaultOwner===o.code?'on':''}">${esc(o.code)}</button>`).join('')}</div>`
    +`<label class="f">Locatie (privé, optioneel, bv. bak 3)</label><input data-s="location" value="${esc(settings.location)}">`
    +`<label class="f">Vaste slotzin in commentaar (Engels, optioneel)</label><input data-s="closing" value="${esc(settings.closing)}" placeholder="bv. Shipped from the Netherlands.">`
    +'</div>';
+  h+='<div class="card"><h2>Eigenaren</h2><div class="small muted">Code (komt in "External ID" op Discogs), naam en hun deel van de opbrengst.</div>'
+   +owners().map((o,i)=>`<div class="row" style="margin-top:8px"><input style="width:74px" data-o="${i}" data-k="code" value="${esc(o.code)}" autocapitalize="off"><input class="grow" data-o="${i}" data-k="name" value="${esc(o.name)}"><input style="width:62px" data-o="${i}" data-k="share" inputmode="numeric" value="${o.share}"><span class="small muted">%</span></div>`).join('')
+   +'<button class="btn small" style="margin-top:8px" data-act="addowner">Eigenaar toevoegen</button></div>';
+  h+='<div class="card"><h2>Bestaande Discogs-voorraad</h2><div class="small muted">Haalt je listings (Draft, te koop en verkocht) binnen, zodat ook platen die je vóór de app invoerde in het overzicht en de afrekening staan. De eigenaar komt uit het veld External ID.</div>'
+   +`<button class="btn small" style="margin-top:10px" data-act="inventory" ${S.busy?'disabled':''}>${S.busy==='inv'?'<span class="spin"></span> Bezig…':'Voorraad ophalen'}</button></div>`;
   h+='<div class="card"><h2>Gegevens</h2><div class="small muted">Je platen staan alleen op dit toestel. Maak af en toe een back-up.</div>'
    +'<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn small" data-act="backup">Back-up (JSON)</button><button class="btn small" data-act="csv">Lijst als CSV</button><label class="btn small">Back-up terugzetten<input type="file" id="imp" accept="application/json,.json" style="display:none"></label></div>'
-   +`<div class="small muted" style="margin-top:8px">${records.length} platen opgeslagen.</div></div>`;
+   +`<div class="small muted" style="margin-top:8px">${records.length} platen opgeslagen. ${settings.lastBackup?'Laatste back-up: '+new Date(settings.lastBackup).toLocaleDateString('nl-NL')+'.':'Nog geen back-up gemaakt.'}</div></div>`;
   $('#main').innerHTML=h;
   $('#imp').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const d=JSON.parse(await file.text());const arr=Array.isArray(d)?d:d.records;if(!Array.isArray(arr))throw new Error('Onbekend bestand');
     const ids=new Set(records.map(r=>r.id));let n=0;for(const r of arr) if(!ids.has(r.id)){records.push(r);n++}saveRecords();toast(n+' platen teruggezet');render()}catch(err){toast('Terugzetten mislukt: '+err.message)}};
@@ -462,18 +517,49 @@ const stamp=()=>new Date().toISOString().slice(0,10);
 /* ---------- draft naar discogs ---------- */
 function confirmDraft(rec){
   $('#modal').innerHTML=`<div class="overlay" data-act="closemodal"><div class="sheet"><h3>Als Draft op Discogs zetten?</h3>
-   <div class="small"><b>${esc(rec.artist)} – ${esc(rec.title)}</b><br>${esc(COND[rec.media])} / ${esc(COND[rec.sleeve])}<br>Prijs ${eur(rec.price)} · biedingen ${settings.allowOffers?'aan':'uit'} · private comment "${esc(rec.owner)}"</div>
+   <div class="small"><b>${esc(rec.artist)} – ${esc(rec.title)}</b><br>${esc(COND[rec.media])} / ${esc(COND[rec.sleeve])}<br>Prijs ${eur(rec.price)} · biedingen ${settings.allowOffers?'aan':'uit'} · External ID "${esc(rec.owner)}"</div>
    <div class="alert" style="white-space:pre-wrap">${esc(rec.comment)}</div>
    <div class="small muted">Hij komt als Draft, niet te koop. Live zetten doe je zelf.</div>
    <div class="row" style="margin-top:12px"><button class="btn grow" data-act="closemodal">Annuleren</button><button class="btn primary grow" data-act="dodraft">Ja, maak Draft</button></div></div></div>`;
 }
-async function doDraft(rec){
-  const btn=document.querySelector('[data-act=dodraft]'); if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span>'}
-  const body={release_id:rec.releaseId,condition:COND[rec.media],sleeve_condition:COND[rec.sleeve],price:rec.price,comments:rec.comment||'',allow_offers:!!settings.allowOffers,status:'Draft',external_id:rec.owner};
+function listingBody(rec,status){
+  const body={release_id:rec.releaseId,condition:COND[rec.media],sleeve_condition:COND[rec.sleeve],price:rec.price,comments:rec.comment||'',allow_offers:!!settings.allowOffers,status,external_id:rec.owner};
   if(settings.location) body.location=settings.location;
+  return body;
+}
+// zoekt een Draft van deze release die nog niet aan een andere plaat in de app hangt
+async function findOrphanDraft(rec){
+  const d=await api('/users/'+encodeURIComponent(settings.username)+'/inventory?status=Draft&sort=listed&sort_order=desc&per_page=25');
+  const taken=new Set(records.map(r=>r.listingId).filter(Boolean));
+  const l=(d.listings||[]).find(l=>l.release&&l.release.id===rec.releaseId&&!taken.has(String(l.id))&&Math.abs((l.price&&l.price.value)-rec.price)<0.01);
+  return l?l.id:null;
+}
+async function doDraft(rec){
+  if(S.busy||rec.listingId) return;
+  S.busy='draft';
+  const btn=document.querySelector('[data-act=dodraft]'); if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span>'}
+  const body=listingBody(rec,'Draft');
   try{
-    const res=await api('/marketplace/listings',{method:'POST',body});
-    const id=res.listing_id; if(!id) throw new Error('Geen listing-id terug van Discogs');
+    if(!settings.username){const me=await api('/oauth/identity');settings.username=me.username;saveSettings()}
+    // staat er al een losse Draft van deze plaat (bv. na een eerdere poging)? dan die koppelen
+    let id=null;
+    try{id=await findOrphanDraft(rec)}catch(e){}
+    if(id) toast('Bestaande Draft gevonden en gekoppeld');
+    else{
+      let res;
+      try{res=await api('/marketplace/listings',{method:'POST',body})}
+      catch(e){
+        if(!e.network) throw e;
+        // antwoord kwam niet aan: kijk of Discogs hem toch heeft aangemaakt
+        await new Promise(r=>setTimeout(r,2500));
+        id=await findOrphanDraft(rec).catch(()=>null);
+        if(!id) throw new Error('Geen antwoord van Discogs en geen Draft gevonden. Kijk bij je Drafts voordat je het opnieuw probeert.');
+        res={listing_id:id};
+      }
+      id=res.listing_id;
+    }
+    if(!id) throw new Error('Geen listing-id terug van Discogs');
+    rec.dirty=false;
     rec.listingId=String(id); rec.status='draft'; saveRecords();
     // controleren dat hij echt Draft is
     try{
@@ -484,7 +570,87 @@ async function doDraft(rec){
       } else toast('Draft aangemaakt');
     }catch(e){toast('Draft aangemaakt (controle lukte niet)')}
   }catch(e){toast(e.message)}
-  $('#modal').innerHTML='';render();
+  S.busy=false;$('#modal').innerHTML='';render();
+}
+async function updateListing(rec){
+  if(S.busy) return; S.busy='upd'; render();
+  try{
+    const l=await api('/marketplace/listings/'+rec.listingId+'?curr_abbr=EUR');
+    if(l.status==='Sold'){rec.status='verkocht';saveRecords();throw new Error('Deze plaat is al verkocht op Discogs')}
+    // status blijft zoals hij op Discogs staat: de app zet nooit iets live
+    await api('/marketplace/listings/'+rec.listingId,{method:'POST',body:listingBody(rec,l.status==='For Sale'?'For Sale':'Draft')});
+    rec.dirty=false;rec.status=l.status==='For Sale'?'tekoop':'draft';saveRecords();toast('Bijgewerkt op Discogs');
+  }catch(e){toast(e.message)}
+  S.busy=false;render();
+}
+
+/* ---------- sync met Discogs ---------- */
+const CONDR=Object.fromEntries(SLEEVE.map(([k,v])=>[v,k]));
+const STATUSR={'Draft':'draft','For Sale':'tekoop','Sold':'verkocht'};
+function recFromListing(l){
+  const rel=l.release||{};
+  const desc=rel.description||'';
+  const m=desc.match(/^(.*?) - (.*)$/);
+  return newRec({source:'discogs',listingId:String(l.id),releaseId:rel.id||null,artist:rel.artist||(m?m[1]:desc),title:rel.title||(m?m[2]:''),catno:rel.catalog_number||'',year:rel.year||null,format:rel.format||'',
+    thumb:rel.thumbnail||rel.images&&rel.images[0]&&rel.images[0].uri150||null,media:CONDR[l.condition]||null,sleeve:CONDR[l.sleeve_condition]||null,price:l.price?l.price.value:null,
+    comment:l.comments||'',commentManual:true,dest:'discogs',owner:(l.external_id||'').trim().toLowerCase()||'?',status:STATUSR[l.status]||'tekoop',graded:/visually graded/i.test(l.comments||'')?'visual':'played'});
+}
+async function ensureUser(){if(!settings.username){const me=await api('/oauth/identity');settings.username=me.username;saveSettings()}return settings.username}
+async function importInventory(){
+  if(S.busy) return; S.busy='inv'; render();
+  let added=0,updated=0;
+  try{
+    const u=await ensureUser();
+    for(let page=1;page<=40;page++){
+      const d=await api('/users/'+encodeURIComponent(u)+'/inventory?per_page=100&page='+page+'&sort=listed&sort_order=desc');
+      for(const l of d.listings||[]){
+        const ex=records.find(r=>r.listingId===String(l.id));
+        if(ex){const st=STATUSR[l.status];if(st&&ex.status!==st&&ex.status!=='verkocht'){ex.status=st;updated++}
+          if((ex.owner==='?'||!ex.owner)&&l.external_id){ex.owner=l.external_id.trim().toLowerCase();updated++}}
+        else{records.push(recFromListing(l));added++}
+      }
+      if(!d.pagination||page>=d.pagination.pages) break;
+    }
+    saveRecords();toast(added+' platen toegevoegd, '+updated+' bijgewerkt');
+  }catch(e){toast(e.message)}
+  S.busy=false;render();
+}
+async function syncSales(){
+  if(S.busy) return; S.busy='sync'; render();
+  let n=0,newRecs=0;
+  try{
+    const since=settings.lastSync?new Date(new Date(settings.lastSync)-14*864e5).toISOString():null;
+    for(let page=1;page<=10;page++){
+      const d=await api('/marketplace/orders?per_page=50&page='+page+'&sort=last_activity&sort_order=desc'+(since?'&created_after='+encodeURIComponent(since):''));
+      for(const o of d.orders||[]){
+        if(/Cancelled/i.test(o.status||'')) continue;
+        for(const it of o.items||[]){
+          const lid=String(it.id);
+          let rec=records.find(r=>r.listingId===lid);
+          if(!rec){
+            let l=null; try{l=await api('/marketplace/listings/'+lid+'?curr_abbr=EUR')}catch(e){}
+            rec=l?recFromListing(l):newRec({source:'discogs',listingId:lid,releaseId:it.release&&it.release.id,artist:(it.release&&it.release.description)||'Onbekend',dest:'discogs',owner:'?'});
+            records.push(rec);newRecs++;
+          }
+          if(rec.status!=='verkocht'||rec.soldPrice==null){rec.status='verkocht';rec.soldPrice=it.price?it.price.value:rec.price;rec.soldDate=o.created;rec.orderId=o.id;n++}
+        }
+      }
+      if(!d.pagination||page>=d.pagination.pages) break;
+    }
+    settings.lastSync=new Date().toISOString();saveSettings();saveRecords();
+    toast(n?n+' verkochte platen bijgewerkt'+(newRecs?' ('+newRecs+' nieuw in de lijst)':''):'Geen nieuwe verkopen');
+  }catch(e){toast(e.message)}
+  S.busy=false;render();
+}
+
+/* ---------- prijslijst ---------- */
+function printList(){
+  const list=filtered().filter(r=>r.status!=='verkocht').sort((a,b)=>(a.artist||'').localeCompare(b.artist||'','nl'));
+  const w=window.open('','_blank');
+  const rows=list.map(r=>`<tr><td>${esc(r.artist)}</td><td>${esc(r.title)}</td><td>${esc([r.media,r.sleeve].filter(Boolean).join('/'))}</td><td>${esc(r.owner||'')}</td><td class="p">${eur(r.price)}</td></tr>`).join('');
+  const html=`<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prijslijst ${stamp()}</title><style>body{font:13px/1.35 -apple-system,Segoe UI,Roboto,sans-serif;margin:16px;color:#111;background:#fff}h1{font-size:18px;margin:0 0 8px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left;vertical-align:top}th{font-size:11px;text-transform:uppercase;color:#666}.p{text-align:right;white-space:nowrap;font-weight:700}button{font:inherit;padding:8px 14px;margin-bottom:10px}@media print{button{display:none}}</style></head><body><button onclick="print()">Printen / opslaan als PDF</button><h1>Family Vinyl, prijslijst ${new Date().toLocaleDateString('nl-NL')}</h1><div>${list.length} platen</div><table><thead><tr><th>Artiest</th><th>Titel</th><th>Staat</th><th>Van</th><th class="p">Prijs</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
+  if(w){w.document.open();w.document.write(html);w.document.close()}
+  else download('prijslijst-'+stamp()+'.html',html,'text/html');
 }
 
 /* ---------- scanner ---------- */
@@ -517,7 +683,7 @@ document.addEventListener('click',async e=>{
   if(el.dataset.tab&&!el.dataset.act){S.tab=el.dataset.tab;S.editId=null;render();window.scrollTo(0,0);return}
   e.preventDefault();
   const a=el.dataset.act,v=el.dataset.v,rec=S.editId&&getRec(S.editId);
-  const touch=()=>{if(rec){rec.updated=new Date().toISOString();if(!rec.commentManual)rec.comment=buildComment(rec);saveRecords()}render()};
+  const touch=()=>{if(rec){rec.updated=new Date().toISOString();if(!rec.commentManual)rec.comment=buildComment(rec);if(rec.listingId&&['media','sleeve','note','sound','graded','useprop','qprice','owner','regen','idea'].includes(a))rec.dirty=true;saveRecords()}render()};
   const toggle=(arr,x)=>arr.includes(x)?arr.filter(y=>y!==x):arr.concat(x);
   switch(a){
     case 'tab':S.tab=el.dataset.tab;S.editId=null;render();break;
@@ -530,6 +696,16 @@ document.addEventListener('click',async e=>{
     case 'back':S.editId=null;render();break;
     case 'reload':rec.loadErr='';rec.loading=true;render();try{await loadRelease(rec)}catch(err){rec.loadErr=err.message}rec.loading=false;touch();break;
     case 'media':rec.media=v;touch();break;
+    case 'qprice':rec.price=Number(v);touch();break;
+    case 'beursmode':settings.beurs=v==='1';saveSettings();render();break;
+    case 'unquick':rec.quick=false;touch();window.scrollTo(0,0);break;
+    case 'nextquick':S.editId=null;S.search.results=null;S.search.q='';render();window.scrollTo(0,0);setTimeout(()=>{const q=$('#sq');q&&q.focus()},50);break;
+    case 'updraft':updateListing(rec);break;
+    case 'sync':syncSales();break;
+    case 'inventory':importInventory();break;
+    case 'print':printList();break;
+    case 'settle':{const c=v;records.forEach(r=>{if(r.status==='verkocht'&&r.owner===c)r.settled=true});saveRecords();toast('Gemarkeerd als afgerekend');render();break}
+    case 'addowner':settings.owners=owners().concat([{code:'',name:'',share:0}]);saveSettings();render();break;
     case 'sleeve':rec.sleeve=v;touch();break;
     case 'graded':rec.graded=v;touch();break;
     case 'sound':rec.sound=toggle(rec.sound||[],v);touch();break;
@@ -547,7 +723,7 @@ document.addEventListener('click',async e=>{
     case 'del':if(el.dataset.sure){records=records.filter(r=>r.id!==rec.id);saveRecords();S.editId=null;render()}else{el.dataset.sure='1';el.textContent='Zeker weten?'}break;
     case 'filter':S.filter[el.dataset.k]=v;render();break;
     case 'export':case 'csv':download('werkbak-'+(a==='export'?'overzicht':'alles')+'-'+stamp()+'.csv',csv(a==='export'?filtered():records),'text/csv');break;
-    case 'backup':download('werkbak-backup-'+stamp()+'.json',JSON.stringify({version:1,exported:new Date().toISOString(),records},null,1),'application/json');break;
+    case 'backup':settings.lastBackup=new Date().toISOString();saveSettings();setTimeout(render,500);download('werkbak-backup-'+stamp()+'.json',JSON.stringify({version:1,exported:new Date().toISOString(),records},null,1),'application/json');break;
     case 'offers':settings.allowOffers=v==='1';saveSettings();render();break;
     case 'defowner':settings.defaultOwner=v;saveSettings();render();break;
     case 'savetok':{
@@ -561,16 +737,19 @@ document.addEventListener('click',async e=>{
 document.addEventListener('input',e=>{
   const el=e.target;
   if(el.dataset.s){settings[el.dataset.s]=el.value;saveSettings();return}
+  if(el.dataset.o!=null){const os=owners().map(o=>Object.assign({},o));const o=os[+el.dataset.o];const k=el.dataset.k;
+    o[k]=k==='share'?(parseNum(el.value)||0):k==='code'?el.value.trim().toLowerCase():el.value;settings.owners=os;saveSettings();return}
   const f=el.dataset.f; if(!f||!S.editId) return;
   const rec=getRec(S.editId);
   if(f==='price'||f==='soldPrice') rec[f]=parseNum(el.value);
   else rec[f]=el.value;
   if(f==='comment'){rec.commentManual=true;const cc=$('#cc');if(cc)cc.textContent='('+el.value.length+' tekens)'}
   else if(!rec.commentManual){rec.comment=buildComment(rec);const c=$('#comment');if(c)c.value=rec.comment}
+  if(rec.listingId&&['price','comment','extra','sticker'].includes(f)) rec.dirty=true;
   rec.updated=new Date().toISOString();saveRecords();
 });
 // prijs/naam wijzigen beïnvloedt advies: hertekenen bij verlaten veld
-document.addEventListener('change',e=>{const f=e.target.dataset&&e.target.dataset.f;if(S.editId&&['price','artist','title','sticker','comment'].includes(f))render()});
+document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.o!=null){render();return}const f=e.target.dataset&&e.target.dataset.f;if(S.editId&&['price','artist','title','sticker','comment'].includes(f))render()});
 
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(!settings.token) S.tab='settings';
