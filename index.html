@@ -715,6 +715,7 @@ function closeScanner(){try{scanStop&&scanStop()}catch(e){}scanStop=null;$('#mod
 
 /* ---------- events ---------- */
 document.addEventListener('click',async e=>{
+  const link=e.target.closest('a[href]');if(link&&!link.dataset.act&&!link.dataset.tab&&link.getAttribute('href')!=='#') return; // gewone links (Discogs) gewoon laten openen
   const el=e.target.closest('[data-act],[data-tab]'); if(!el) return;
   if(el.dataset.tab&&!el.dataset.act){if(S.editId)dropIfEmpty(S.editId);S.tab=el.dataset.tab;S.editId=null;render();window.scrollTo(0,0);return}
   e.preventDefault();
