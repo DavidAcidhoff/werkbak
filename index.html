@@ -392,7 +392,7 @@ function renderEditor(){
   if(ideas.length) h+='<div class="chips" style="margin-top:6px">'+ideas.map(i=>`<button data-act="idea" data-v="${esc(i)}">${esc(i)}</button>`).join('')+'</div>';
   h+=`<label class="f">Commentaar op Discogs <span id="cc">(${(rec.comment||'').length} tekens)</span></label><textarea data-f="comment" id="comment">${esc(rec.comment)}</textarea>`
    +`<div class="row small" style="margin-top:4px"><span class="grow muted">${rec.commentManual?'Zelf aangepast.':'Wordt automatisch bijgewerkt.'}</span>${rec.commentManual?'<button class="btn small" data-act="regen">Opnieuw opbouwen</button>':''}</div>`
-   +`<div class="small muted" style="margin-top:6px">External ID op Discogs: <b>${esc(rec.owner)}</b></div></div>`;
+   +`<div class="small muted" style="margin-top:6px">Private comments op Discogs: <b>${esc(rec.owner)}</b></div></div>`;
 
   // discogs actie
   h+='<div class="card"><h2>Status</h2>';
@@ -487,10 +487,10 @@ function renderSettings(){
    +`<label class="f">Locatie (privé, optioneel, bv. bak 3)</label><input data-s="location" value="${esc(settings.location)}">`
    +`<label class="f">Vaste slotzin in commentaar (Engels, optioneel)</label><input data-s="closing" value="${esc(settings.closing)}" placeholder="bv. Shipped from the Netherlands.">`
    +'</div>';
-  h+='<div class="card"><h2>Eigenaren</h2><div class="small muted">Code (komt in "External ID" op Discogs), naam en hun deel van de opbrengst.</div>'
+  h+='<div class="card"><h2>Eigenaren</h2><div class="small muted">Code (komt in de private comments op Discogs), naam en hun deel van de opbrengst.</div>'
    +owners().map((o,i)=>`<div class="row" style="margin-top:8px"><input style="width:74px" data-o="${i}" data-k="code" value="${esc(o.code)}" autocapitalize="off"><input class="grow" data-o="${i}" data-k="name" value="${esc(o.name)}"><input style="width:62px" data-o="${i}" data-k="share" inputmode="numeric" value="${o.share}"><span class="small muted">%</span></div>`).join('')
    +'<button class="btn small" style="margin-top:8px" data-act="addowner">Eigenaar toevoegen</button></div>';
-  h+='<div class="card"><h2>Bestaande Discogs-voorraad</h2><div class="small muted">Haalt je listings (Draft, te koop en verkocht) binnen, zodat ook platen die je vóór de app invoerde in het overzicht en de afrekening staan. De eigenaar komt uit het veld External ID.</div>'
+  h+='<div class="card"><h2>Bestaande Discogs-voorraad</h2><div class="small muted">Haalt je listings (Draft, te koop en verkocht) binnen, zodat ook platen die je vóór de app invoerde in het overzicht en de afrekening staan. De eigenaar komt uit de private comments.</div>'
    +`<button class="btn small" style="margin-top:10px" data-act="inventory" ${S.busy?'disabled':''}>${S.busy==='inv'?'<span class="spin"></span> Bezig…':'Voorraad ophalen'}</button></div>`;
   h+='<div class="card"><h2>Gegevens</h2><div class="small muted">Je platen staan alleen op dit toestel. Maak af en toe een back-up.</div>'
    +'<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn small" data-act="backup">Back-up (JSON)</button><button class="btn small" data-act="csv">Lijst als CSV</button><label class="btn small">Back-up terugzetten<input type="file" id="imp" accept="application/json,.json" style="display:none"></label></div>'
@@ -517,7 +517,7 @@ const stamp=()=>new Date().toISOString().slice(0,10);
 /* ---------- draft naar discogs ---------- */
 function confirmDraft(rec){
   $('#modal').innerHTML=`<div class="overlay" data-act="closemodal"><div class="sheet"><h3>Als Draft op Discogs zetten?</h3>
-   <div class="small"><b>${esc(rec.artist)} – ${esc(rec.title)}</b><br>${esc(COND[rec.media])} / ${esc(COND[rec.sleeve])}<br>Prijs ${eur(rec.price)} · biedingen ${settings.allowOffers?'aan':'uit'} · External ID "${esc(rec.owner)}"</div>
+   <div class="small"><b>${esc(rec.artist)} – ${esc(rec.title)}</b><br>${esc(COND[rec.media])} / ${esc(COND[rec.sleeve])}<br>Prijs ${eur(rec.price)} · biedingen ${settings.allowOffers?'aan':'uit'} · private comments "${esc(rec.owner)}"</div>
    <div class="alert" style="white-space:pre-wrap">${esc(rec.comment)}</div>
    <div class="small muted">Hij komt als Draft, niet te koop. Live zetten doe je zelf.</div>
    <div class="row" style="margin-top:12px"><button class="btn grow" data-act="closemodal">Annuleren</button><button class="btn primary grow" data-act="dodraft">Ja, maak Draft</button></div></div></div>`;
