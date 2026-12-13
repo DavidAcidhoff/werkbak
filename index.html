@@ -153,6 +153,10 @@ const ownerName=c=>{const o=owners().find(o=>o.code===c);return o?o.name:(c||'on
 let records = LS.get('records',[]);
 function saveSettings(){LS.set('settings',settings)}
 function saveRecords(){LS.set('records',records)}
+// een plaat die alleen bekeken is (niets ingevuld) telt niet als ingevoerd
+const isEmptyRec=r=>r&&r.status==='nieuw'&&!r.listingId&&!r.media&&!r.sleeve&&r.price==null&&!r.soldPrice;
+function dropIfEmpty(id){const r=records.find(x=>x.id===id);if(isEmptyRec(r)){records=records.filter(x=>x!==r);saveRecords()}}
+if(records.some(isEmptyRec)){records=records.filter(r=>!isEmptyRec(r));saveRecords()}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 
 /* ---------- state ---------- */
@@ -304,8 +308,6 @@ const isIOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platfor
 function banners(){
   let h='';
   if(isIOS()&&!isStandalone()) h+='<div class="alert warn"><b>Open de Werkbak via je beginscherm.</b> In Safari zelf kan iOS je platen na 7 dagen wissen, en het beginscherm-icoon heeft een eigen opslag. Tik op het deel-icoon en kies "Zet op beginscherm".</div>';
-  const days=settings.lastBackup?(Date.now()-new Date(settings.lastBackup))/864e5:Infinity;
-  if(records.length>=5&&days>7) h+=`<div class="alert warn"><b>${settings.lastBackup?'Je laatste back-up is '+Math.floor(days)+' dagen oud.':'Je hebt nog geen back-up gemaakt.'}</b> Je platen staan alleen op dit toestel. <a href="#" data-act="backup">Nu back-up maken</a></div>`;
   return h;
 }
 
@@ -714,13 +716,13 @@ function closeScanner(){try{scanStop&&scanStop()}catch(e){}scanStop=null;$('#mod
 /* ---------- events ---------- */
 document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act],[data-tab]'); if(!el) return;
-  if(el.dataset.tab&&!el.dataset.act){S.tab=el.dataset.tab;S.editId=null;render();window.scrollTo(0,0);return}
+  if(el.dataset.tab&&!el.dataset.act){if(S.editId)dropIfEmpty(S.editId);S.tab=el.dataset.tab;S.editId=null;render();window.scrollTo(0,0);return}
   e.preventDefault();
   const a=el.dataset.act,v=el.dataset.v,rec=S.editId&&getRec(S.editId);
   const touch=()=>{if(rec){rec.updated=new Date().toISOString();if(!rec.commentManual)rec.comment=buildComment(rec);if(rec.listingId&&['media','sleeve','note','sound','graded','useprop','qprice','owner','regen','idea'].includes(a))rec.dirty=true;saveRecords()}render()};
   const toggle=(arr,x)=>arr.includes(x)?arr.filter(y=>y!==x):arr.concat(x);
   switch(a){
-    case 'tab':S.tab=el.dataset.tab;S.editId=null;render();break;
+    case 'tab':if(S.editId)dropIfEmpty(S.editId);S.tab=el.dataset.tab;S.editId=null;render();break;
     case 'mode':S.search.mode=v;settings.lastSearchMode=v;saveSettings();S.search.q=$('#sq').value;render();$('#sq').focus();break;
     case 'scan':openScanner();break;
     case 'closescan':closeScanner();break;
@@ -730,13 +732,13 @@ document.addEventListener('click',async e=>{
     case 'zoom':{const lb=document.createElement('div');lb.className='lightbox';lb.innerHTML=`<img src="${esc(el.dataset.src)}" alt=""><button class="x" data-act="unzoom">Sluiten</button>`;document.body.appendChild(lb);break}
     case 'unzoom':{const lb=document.querySelector('.lightbox');lb&&lb.remove();break}
     case 'edit':S.editId=el.dataset.id;render();window.scrollTo(0,0);break;
-    case 'back':S.editId=null;render();break;
+    case 'back':dropIfEmpty(S.editId);S.editId=null;render();break;
     case 'reload':rec.loadErr='';rec.loading=true;render();try{await loadRelease(rec)}catch(err){rec.loadErr=err.message}rec.loading=false;touch();break;
     case 'media':rec.media=v;touch();break;
     case 'qprice':rec.price=Number(v);touch();break;
     case 'beursmode':settings.beurs=v==='1';saveSettings();render();break;
     case 'unquick':rec.quick=false;touch();window.scrollTo(0,0);break;
-    case 'nextquick':S.editId=null;S.search.results=null;S.search.q='';render();window.scrollTo(0,0);setTimeout(()=>{const q=$('#sq');q&&q.focus()},50);break;
+    case 'nextquick':dropIfEmpty(S.editId);S.editId=null;S.search.results=null;S.search.q='';render();window.scrollTo(0,0);setTimeout(()=>{const q=$('#sq');q&&q.focus()},50);break;
     case 'updraft':updateListing(rec);break;
     case 'sync':syncSales();break;
     case 'inventory':importInventory();break;
