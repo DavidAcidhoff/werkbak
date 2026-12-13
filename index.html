@@ -89,6 +89,13 @@ video.scan{width:100%;border-radius:12px;background:#000;max-height:50vh;object-
 .empty{text-align:center;color:var(--muted);padding:30px 10px}
 a{color:var(--accent)}
 .spin{display:inline-block;width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s .8s linear infinite;vertical-align:-3px}
+.gal{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin:10px -4px 4px;padding:0 4px 6px;-webkit-overflow-scrolling:touch}
+.gal img{height:220px;max-width:85vw;object-fit:contain;border-radius:8px;background:var(--soft);scroll-snap-align:start;flex:none}
+.gal.small img{height:120px}
+.lightbox{position:fixed;inset:0;background:#000;z-index:40;display:flex;align-items:center;justify-content:center}
+.lightbox img{max-width:100vw;max-height:100vh;object-fit:contain}
+.lightbox .x{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;background:rgba(255,255,255,.9);color:#000;border:0;border-radius:999px;padding:8px 14px;font-weight:700}
+.res .btn{flex:none}
 @keyframes s{to{transform:rotate(360deg)}}
 </style>
 </head>
@@ -182,10 +189,36 @@ async function api(path,opt={}){
   if(!res.ok){const m=(data&&data.message)||res.statusText||('fout '+res.status);const err=new Error('Discogs: '+m);err.status=res.status;throw err}
   return data;
 }
+const relCache={};
+function getRelease(id){if(!relCache[id])relCache[id]=api('/releases/'+id+'?curr_abbr=EUR').catch(e=>{delete relCache[id];throw e});return relCache[id]}
+const relImages=r=>(r.images||[]).map(i=>({full:i.uri||i.resource_url,small:i.uri150||i.uri,type:i.type})).filter(i=>i.full);
+function galleryHtml(imgs,cls){if(!imgs||!imgs.length)return '<div class="small muted" style="margin-top:8px">Geen foto\'s op Discogs.</div>';
+  return `<div class="gal ${cls||''}">`+imgs.map(i=>`<img src="${esc(cls==='small'?i.small:i.full)}" data-act="zoom" data-src="${esc(i.full)}" loading="lazy" alt="">`).join('')+'</div>'}
+async function peek(id){
+  const list=S.search.results||[];const idx=list.findIndex(x=>String(x.id)===String(id));const sr=list[idx]||{};
+  const nav=`<div class="row" style="margin-bottom:8px"><button class="btn small" data-act="peek" data-id="${list[idx-1]?list[idx-1].id:''}" ${idx>0?'':'disabled'}>‹ Vorige</button><span class="grow small muted" style="text-align:center">${idx+1} van ${list.length}</span><button class="btn small" data-act="peek" data-id="${list[idx+1]?list[idx+1].id:''}" ${idx<list.length-1?'':'disabled'}>Volgende ›</button></div>`;
+  const shell=inner=>`<div class="overlay" data-act="closemodal"><div class="sheet">${nav}<h3>${esc(sr.title||'')}</h3>${inner}<div class="row" style="margin-top:12px"><button class="btn grow" data-act="closemodal">Terug</button><button class="btn primary grow" data-act="pick" data-id="${esc(id)}">Deze is het</button></div></div></div>`;
+  $('#modal').innerHTML=shell('<div style="padding:20px 0"><span class="spin"></span> Foto\'s en gegevens ophalen…</div>');
+  try{
+    const r=await getRelease(id);
+    if(!$('#modal .sheet')) return;
+    const ids=(r.identifiers||[]);
+    let h=galleryHtml(relImages(r));
+    h+=`<div class="small"><b>${esc((r.labels||[]).map(l=>l.name+' '+l.catno).filter((v,i,a)=>a.indexOf(v)===i).join(' / '))}</b></div>`;
+    h+=`<div class="small muted">${esc([r.country,r.released||r.year].filter(Boolean).join(' · '))}</div>`;
+    h+=`<div class="small muted">${esc((r.formats||[]).map(f=>[f.qty>1?f.qty+'×':'',f.name,(f.descriptions||[]).join(', '),f.text||''].join(' ').trim()).join(' + '))}</div>`;
+    if(r.community) h+=`<div class="small muted">${r.community.want} wants · ${r.community.have} haves</div>`;
+    if(ids.length) h+=`<div style="margin-top:10px"><div class="small" style="font-weight:700">Matrix / runout en codes</div><div class="idents">${ids.map(i=>esc((i.type||'')+(i.description?' ('+i.description+')':'')+': '+i.value)).join('<br>')}</div></div>`;
+    else h+='<div class="small muted" style="margin-top:10px">Geen matrix/runout-codes op Discogs.</div>';
+    if(r.notes) h+=`<details style="margin-top:8px"><summary>Notities op Discogs</summary><div class="small" style="white-space:pre-wrap">${esc(r.notes.slice(0,1500))}</div></details>`;
+    if(r.uri) h+=`<div class="small" style="margin-top:8px"><a href="${esc(r.uri)}" target="_blank" rel="noopener">Openen op Discogs</a></div>`;
+    $('#modal').innerHTML=shell(h);
+  }catch(e){$('#modal').innerHTML=shell('<div class="alert bad">'+esc(e.message)+'</div>')}
+}
 async function loadRelease(rec){
   const id = rec.releaseId;
   const [rel,stats,sugg] = await Promise.allSettled([
-    api('/releases/'+id+'?curr_abbr=EUR'),
+    getRelease(id),
     api('/marketplace/stats/'+id+'?curr_abbr=EUR'),
     api('/marketplace/price_suggestions/'+id)
   ]);
@@ -198,7 +231,7 @@ async function loadRelease(rec){
     rec.format = (r.formats||[]).map(f=>[f.qty>1?f.qty+'×':'',f.name,(f.descriptions||[]).join(', ')].join(' ').trim()).join(' + ');
     rec.isSingle = /(\b7"|Single|EP\b|45 RPM)/i.test(rec.format) && !/\bLP\b/.test(rec.format);
     rec.identifiers = (r.identifiers||[]).map(i=>(i.type||'')+(i.description?' ('+i.description+')':'')+': '+i.value);
-    rec.uri = r.uri; rec.want = r.community&&r.community.want; rec.have = r.community&&r.community.have;
+    rec.images = relImages(r); rec.uri = r.uri; rec.want = r.community&&r.community.want; rec.have = r.community&&r.community.have;
     if(!rec.thumb && r.images && r.images[0]) rec.thumb = r.images[0].uri150;
     rec.genres = (r.genres||[]).concat(r.styles||[]);
   } else throw rel.reason;
@@ -290,11 +323,11 @@ function renderAdd(){
   else if(s.err) h+='<div class="alert bad">'+esc(s.err)+'</div>';
   else if(s.results){
     if(!s.results.length) h+='<div class="card empty">Niets gevonden. Probeer het catalogusnummer zonder spaties of streepjes, of zoek op artiest.</div>';
-    else h+='<div class="card"><h2>'+s.results.length+' persingen, tik de juiste aan</h2>'+s.results.map(r=>`<div class="res" data-act="pick" data-id="${r.id}">
+    else h+='<div class="card"><h2>'+s.results.length+' persingen</h2><div class="small muted" style="margin:-4px 0 4px">Tik een persing aan voor foto\'s en matrixcodes, of op Kies.</div>'+s.results.map(r=>`<div class="res" data-act="peek" data-id="${r.id}">
       ${r.thumb?`<img src="${esc(r.thumb)}" alt="" loading="lazy">`:'<div class="thumb"></div>'}
       <div class="grow"><div class="t">${esc(r.title)}</div><div class="m">${esc([(r.label||[])[0],r.catno].filter(Boolean).join(' · '))}</div>
       <div class="m">${esc([r.country,r.year,(r.format||[]).join(', ')].filter(Boolean).join(' · '))}</div>
-      ${r.community?`<div class="m">${r.community.want} wants · ${r.community.have} haves</div>`:''}</div></div>`).join('')+'</div>';
+      ${r.community?`<div class="m">${r.community.want} wants · ${r.community.have} haves</div>`:''}</div><button class="btn small" data-act="pick" data-id="${r.id}">Kies</button></div>`).join('')+'</div>';
   }
   const recent=records.slice(-3).reverse();
   if(recent.length && !s.results) h+='<div class="card"><h2>Laatst ingevoerd</h2>'+recent.map(rowHtml).join('')+'</div>';
@@ -350,6 +383,7 @@ function renderEditor(){
   h+='</div></div>';
   if(rec.loading) h+='<div class="small" style="margin-top:8px"><span class="spin"></span> Gegevens en prijzen ophalen…</div>';
   if(rec.loadErr) h+=`<div class="alert bad">${esc(rec.loadErr)} <button class="btn small" data-act="reload">Opnieuw</button></div>`;
+  if(rec.images&&rec.images.length) h+=galleryHtml(rec.images,'small');
   if(rec.identifiers&&rec.identifiers.length) h+=`<details style="margin-top:8px"><summary>Matrix / barcodes (${rec.identifiers.length})</summary><div class="idents">${rec.identifiers.map(esc).join('<br>')}</div></details>`;
   h+='</div>';
 
@@ -691,7 +725,10 @@ document.addEventListener('click',async e=>{
     case 'scan':openScanner();break;
     case 'closescan':closeScanner();break;
     case 'manual':{const r=newRec();records.push(r);saveRecords();S.editId=r.id;render();window.scrollTo(0,0);break}
-    case 'pick':pick(el.dataset.id);break;
+    case 'pick':$('#modal').innerHTML='';pick(el.dataset.id);break;
+    case 'peek':if(el.dataset.id)peek(el.dataset.id);break;
+    case 'zoom':{const lb=document.createElement('div');lb.className='lightbox';lb.innerHTML=`<img src="${esc(el.dataset.src)}" alt=""><button class="x" data-act="unzoom">Sluiten</button>`;document.body.appendChild(lb);break}
+    case 'unzoom':{const lb=document.querySelector('.lightbox');lb&&lb.remove();break}
     case 'edit':S.editId=el.dataset.id;render();window.scrollTo(0,0);break;
     case 'back':S.editId=null;render();break;
     case 'reload':rec.loadErr='';rec.loading=true;render();try{await loadRelease(rec)}catch(err){rec.loadErr=err.message}rec.loading=false;touch();break;
