@@ -112,7 +112,7 @@ a{color:var(--accent)}
 <script>
 'use strict';
 /* ---------- constanten ---------- */
-const APP_VERSION = '14 dec 2026, 14:05';
+const APP_VERSION = '14 dec 2026, 14:10';
 const API = 'https://api.discogs.com';
 const MEDIA = [['M','Mint (M)'],['NM','Near Mint (NM or M-)'],['VG+','Very Good Plus (VG+)'],['VG','Very Good (VG)'],['G+','Good Plus (G+)'],['G','Good (G)'],['F','Fair (F)'],['P','Poor (P)']];
 const SLEEVE = MEDIA.concat([['Generic','Generic'],['NG','Not Graded'],['Geen','No Cover']]);
@@ -570,12 +570,7 @@ function renderSettings(){
    +'<label class="f">Persoonlijk token</label><input id="tok" type="password" autocomplete="off" value="'+esc(settings.token)+'" placeholder="Plak hier je token">'
    +'<div class="small muted" style="margin-top:4px">Te vinden op discogs.com → Settings → Developers → Generate new token. Het token blijft alleen op dit toestel.</div>'
    +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savetok">Opslaan en testen</button><span class="small" id="tokres">'+(settings.username?'Verbonden als <b>'+esc(settings.username)+'</b>':'')+'</span></div></div>';
-  h+=(settings.claudeKey?'<div class="card"><h2>Graden met foto\'s (Claude)</h2>':'<div class="card"><details><summary>Graden en zoeken met foto\'s via Claude (optioneel, kost geld per plaat)</summary>')
-   +'<label class="f">Claude API-sleutel</label><input id="akey" type="password" autocomplete="off" value="'+esc(settings.claudeKey)+'" placeholder="sk-ant-…">'
-   +'<div class="small muted" style="margin-top:4px">Maak een sleutel op platform.claude.com → API keys en zet er wat tegoed op. Dit staat los van je Claude-abonnement: je betaalt per keer. De sleutel blijft alleen op dit toestel.</div>'
-   +'<label class="f">Model (kosten per plaat, helemaal automatisch)</label><div class="seg">'+CLAUDE_MODELS.map(([id,n,c])=>`<button data-act="cmodel" data-v="${id}" class="${claudeModel()===id?'on':''}">${n} <span class="small muted">${c}</span></button>`).join('')+'</div>'
-   +'<div class="small muted" style="margin-top:4px">Haiku is het goedkoopst maar leest kleine tekst en lichte gebreken minder goed. Opus kijkt het scherpst.</div>'
-   +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savekey">Opslaan en testen</button><span class="small" id="keyres">'+(settings.claudeKey?'Sleutel ingesteld':'')+'</span></div>'+(settings.claudeKey?'':'</details>')+'</div>';
+  // graden en zoeken met foto's via Claude staat uit (Daniel graadt zelf); de code blijft voor later
   h+=`<div class="card"><h2>Invoeren</h2><div class="row"><div class="grow"><b>Beursmodus</b><div class="small muted">Alleen staat, prijs en eigenaar. Snel een stapel beursplaten prijzen.</div></div><div class="seg"><button data-act="beursmode" data-v="1" class="${settings.beurs?'on':''}">Aan</button><button data-act="beursmode" data-v="0" class="${!settings.beurs?'on':''}">Uit</button></div></div></div>`;
   h+='<div class="card"><h2>Standaarden voor Drafts</h2>'
    +`<div class="row"><span class="grow">Biedingen toestaan</span><div class="seg"><button data-act="offers" data-v="1" class="${settings.allowOffers?'on':''}">Ja</button><button data-act="offers" data-v="0" class="${!settings.allowOffers?'on':''}">Nee</button></div></div>`
