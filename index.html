@@ -642,7 +642,8 @@ function gradeBox(rec){
   let h='<div class="gradebox" style="margin-bottom:6px">';
   if(g&&g.photos.length) h+='<div class="gal small" style="margin-top:0">'+g.photos.map(p=>`<img src="${p}" alt="" style="height:72px">`).join('')+'</div>';
   h+=`<div class="row" style="flex-wrap:wrap"><label class="btn small">${g&&g.photos.length?'Nog een foto':'Graden met foto\'s'}<input type="file" id="gfile" accept="image/*" multiple style="display:none"></label>`;
-  if(g&&g.photos.length) h+=`<button class="btn small primary" data-act="grade" ${g.busy?'disabled':''}>${g.busy?'<span class="spin"></span> Claude kijkt…':'Laat Claude graden ('+g.photos.length+')'}</button><button class="btn small" data-act="gradeclear" ${g.busy?'disabled':''}>Wissen</button>`;
+  const autoBusy=S.auto&&S.auto.recId===rec.id&&S.auto.busy;
+  if(g&&g.photos.length) h+=`<button class="btn small primary" data-act="gradeauto" ${g.busy||autoBusy?'disabled':''}>Alles automatisch</button><button class="btn small" data-act="grade" ${g.busy||autoBusy?'disabled':''}>${g.busy?'<span class="spin"></span> Claude kijkt…':'Alleen graden ('+g.photos.length+')'}</button><button class="btn small" data-act="gradeclear" ${g.busy||autoBusy?'disabled':''}>Wissen</button>`;
   h+='</div>';
   if(!g||!g.photos.length) h+=`<div class="small muted" style="margin-top:4px">${settings.claudeKey?'Voorkant, achterkant, label en de plaat schuin onder een lamp.':'Vul eerst een Claude-sleutel in bij Instellingen.'}</div>`;
   if(g&&g.busy) h+='<div class="small muted" style="margin-top:4px">Dit duurt meestal 20 tot 60 seconden.</div>';
@@ -1140,6 +1141,7 @@ document.addEventListener('click',async e=>{
     case 'drop':{const r=getRec(el.dataset.id);if(r)dropPrices([r]);break}
     case 'dropall':if(el.dataset.sure)dropPrices(staleList());else{el.dataset.sure='1';el.textContent='Tik nog eens: '+staleList().length+' platen 5% lager op Discogs'}break;
     case 'grade':runGrade(rec);break;
+    case 'gradeauto':if(!rec.listingId)autoFinish(rec);else runGrade(rec);break;
     case 'photosearch':runPhotoSearch();break;
     case 'auto':runAuto();break;
     case 'live':confirmLive(rec);break;
