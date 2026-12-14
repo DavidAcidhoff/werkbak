@@ -335,7 +335,7 @@ function renderAdd(){
   let h='';
   h+=banners();
   if(!settings.token) h+='<div class="alert warn">Vul eerst je Discogs-token in bij <a href="#" data-act="tab" data-tab="settings">Instellingen</a>.</div>';
-  h+=`<div class="card"><div class="row"><div class="grow"><b>Beursmodus</b><div class="small muted">Alleen staat, prijs en eigenaar. Snel een stapel beursplaten prijzen.</div></div><div class="seg"><button data-act="beursmode" data-v="1" class="${settings.beurs?'on':''}">Aan</button><button data-act="beursmode" data-v="0" class="${!settings.beurs?'on':''}">Uit</button></div></div></div>`;
+  if(settings.beurs) h+='<div class="small" style="margin:-2px 0 10px"><span class="tag draft">Beursmodus aan</span> <a href="#" data-act="beursmode" data-v="0">uitzetten</a></div>';
   h+='<div class="card"><div class="seg" id="mode">'+[['catno','Catalogusnr.'],['barcode','Barcode'],['q','Artiest / titel']].map(([v,l])=>`<button data-act="mode" data-v="${v}" class="${s.mode===v?'on':''}">${l}</button>`).join('')+'</div>'
    +`<form id="sf" class="row" style="margin-top:10px"><input class="grow" id="sq" value="${esc(s.q)}" placeholder="${s.mode==='catno'?'bv. SHVL 804':s.mode==='barcode'?'cijfers onder de streepjescode':'artiest en/of titel'}" autocomplete="off" autocapitalize="off" ${s.mode==='barcode'?'inputmode="numeric"':''}><button class="btn primary" type="submit">Zoek</button></form>`
    +`<div class="row" style="margin-top:10px"><button class="btn small" data-act="scan">Scan barcode</button><button class="btn small" data-act="manual">Zonder Discogs</button></div></div>`;
@@ -548,6 +548,7 @@ function renderSettings(){
    +'<label class="f">Claude API-sleutel</label><input id="akey" type="password" autocomplete="off" value="'+esc(settings.claudeKey)+'" placeholder="sk-ant-…">'
    +'<div class="small muted" style="margin-top:4px">Maak een sleutel op platform.claude.com → API keys en zet er wat tegoed op. Dit staat los van je Claude-abonnement: je betaalt per keer, ongeveer 5 tot 10 cent per plaat. De sleutel blijft alleen op dit toestel.</div>'
    +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savekey">Opslaan en testen</button><span class="small" id="keyres">'+(settings.claudeKey?'Sleutel ingesteld':'')+'</span></div></div>';
+  h+=`<div class="card"><h2>Invoeren</h2><div class="row"><div class="grow"><b>Beursmodus</b><div class="small muted">Alleen staat, prijs en eigenaar. Snel een stapel beursplaten prijzen.</div></div><div class="seg"><button data-act="beursmode" data-v="1" class="${settings.beurs?'on':''}">Aan</button><button data-act="beursmode" data-v="0" class="${!settings.beurs?'on':''}">Uit</button></div></div></div>`;
   h+='<div class="card"><h2>Standaarden voor Drafts</h2>'
    +`<div class="row"><span class="grow">Biedingen toestaan</span><div class="seg"><button data-act="offers" data-v="1" class="${settings.allowOffers?'on':''}">Ja</button><button data-act="offers" data-v="0" class="${!settings.allowOffers?'on':''}">Nee</button></div></div>`
    +`<label class="f">Standaard eigenaar nieuwe platen</label><div class="seg">${owners().map(o=>`<button data-act="defowner" data-v="${esc(o.code)}" class="${settings.defaultOwner===o.code?'on':''}">${esc(o.code)}</button>`).join('')}</div>`
