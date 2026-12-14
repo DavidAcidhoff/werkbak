@@ -147,7 +147,7 @@ const LS = {
   get(k,d){try{const v=localStorage.getItem('werkbak.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
   set(k,v){try{localStorage.setItem('werkbak.'+k,JSON.stringify(v))}catch(e){toast('Opslaan mislukt: '+e.message)}}
 };
-let settings = Object.assign({token:'',username:'',allowOffers:true,location:'',defaultOwner:'hj',closing:'',lastSearchMode:'catno',owners:DEFAULT_OWNERS,lastBackup:null,beurs:false,lastSync:null,claudeKey:''}, LS.get('settings',{}));
+let settings = Object.assign({token:'',username:'',allowOffers:true,location:'',defaultOwner:'hj',closing:'',lastSearchMode:'catno',owners:DEFAULT_OWNERS,lastBackup:null,beurs:false,lastSync:null,claudeKey:'',claudeModel:'claude-sonnet-5-5'}, LS.get('settings',{}));
 const owners=()=>settings.owners&&settings.owners.length?settings.owners:DEFAULT_OWNERS;
 const ownerName=c=>{const o=owners().find(o=>o.code===c);return o?o.name:(c||'onbekend')};
 let records = LS.get('records',[]);
@@ -563,7 +563,9 @@ function renderSettings(){
    +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savetok">Opslaan en testen</button><span class="small" id="tokres">'+(settings.username?'Verbonden als <b>'+esc(settings.username)+'</b>':'')+'</span></div></div>';
   h+='<div class="card"><h2>Graden met foto\'s (Claude)</h2>'
    +'<label class="f">Claude API-sleutel</label><input id="akey" type="password" autocomplete="off" value="'+esc(settings.claudeKey)+'" placeholder="sk-ant-…">'
-   +'<div class="small muted" style="margin-top:4px">Maak een sleutel op platform.claude.com → API keys en zet er wat tegoed op. Dit staat los van je Claude-abonnement: je betaalt per keer, ongeveer 5 tot 10 cent per plaat. De sleutel blijft alleen op dit toestel.</div>'
+   +'<div class="small muted" style="margin-top:4px">Maak een sleutel op platform.claude.com → API keys en zet er wat tegoed op. Dit staat los van je Claude-abonnement: je betaalt per keer. De sleutel blijft alleen op dit toestel.</div>'
+   +'<label class="f">Model (kosten per plaat, helemaal automatisch)</label><div class="seg">'+CLAUDE_MODELS.map(([id,n,c])=>`<button data-act="cmodel" data-v="${id}" class="${claudeModel()===id?'on':''}">${n} <span class="small muted">${c}</span></button>`).join('')+'</div>'
+   +'<div class="small muted" style="margin-top:4px">Haiku is het goedkoopst maar leest kleine tekst en lichte gebreken minder goed. Opus kijkt het scherpst.</div>'
    +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savekey">Opslaan en testen</button><span class="small" id="keyres">'+(settings.claudeKey?'Sleutel ingesteld':'')+'</span></div></div>';
   h+=`<div class="card"><h2>Invoeren</h2><div class="row"><div class="grow"><b>Beursmodus</b><div class="small muted">Alleen staat, prijs en eigenaar. Snel een stapel beursplaten prijzen.</div></div><div class="seg"><button data-act="beursmode" data-v="1" class="${settings.beurs?'on':''}">Aan</button><button data-act="beursmode" data-v="0" class="${!settings.beurs?'on':''}">Uit</button></div></div></div>`;
   h+='<div class="card"><h2>Standaarden voor Drafts</h2>'
@@ -587,7 +589,10 @@ function renderSettings(){
 
 /* ---------- graden met foto's (Claude) ---------- */
 const CLAUDE_SDK='https://esm.sh/@anthropic-ai/sdk@1.20.0';
-const CLAUDE_MODEL='claude-opus-5-5';
+const CLAUDE_MODELS=[['claude-haiku-5-5','Haiku','± 0,5 cent'],['claude-sonnet-5-5','Sonnet','± 7 cent'],['claude-opus-5-5','Opus','± 13 cent']];
+const claudeModel=()=>CLAUDE_MODELS.some(m=>m[0]===settings.claudeModel)?settings.claudeModel:'claude-sonnet-5-5';
+// Haiku heeft geen automatische terugval bij een weigering; Sonnet en Opus wel
+const modelParams=()=>{const m=claudeModel();return /haiku/.test(m)?{model:m}:{model:m,betas:['server-side-fallback-2026-07-01'],fallbacks:'default'}};
 let sdkP=null;
 function loadSDK(){if(!sdkP)sdkP=import(CLAUDE_SDK).catch(()=>{sdkP=null;throw new Error('De Claude-module kon niet laden. Heb je internet?')});return sdkP}
 async function claudeClient(){
@@ -668,8 +673,7 @@ async function runGrade(rec){
     const {client}=await claudeClient();
     const what=[rec.artist&&rec.title?rec.artist+' – '+rec.title:'',rec.format,rec.country,rec.year].filter(Boolean).join(', ');
     const res=await client.beta.messages.create({
-      model:CLAUDE_MODEL,max_tokens:16000,
-      betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+      ...modelParams(),max_tokens:16000,
       output_config:{effort:'medium',format:{type:'json_schema',schema:GRADE_SCHEMA}},
       system:GRADE_SYSTEM,
       messages:[{role:'user',content:[
@@ -784,8 +788,7 @@ async function searchFromInfo(info){
 async function readPhotos(photos){
   const {client}=await claudeClient();
   const res=await client.beta.messages.create({
-    model:CLAUDE_MODEL,max_tokens:16000,
-    betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+    ...modelParams(),max_tokens:16000,
     output_config:{effort:'low',format:{type:'json_schema',schema:READ_SCHEMA}},
     system:READ_SYSTEM,
     messages:[{role:'user',content:[
@@ -1201,6 +1204,7 @@ document.addEventListener('click',async e=>{
     case 'photoclear':S.photo=null;S.search.doubt=null;S.search.auto=false;render();break;
     case 'gradeclear':S.grade=null;render();break;
     case 'gradeapply':applyGrade(rec);touch();break;
+    case 'cmodel':settings.claudeModel=v;saveSettings();render();break;
     case 'savekey':{
       settings.claudeKey=$('#akey').value.trim();saveSettings();
       const out=$('#keyres');out.innerHTML='<span class="spin"></span>';
