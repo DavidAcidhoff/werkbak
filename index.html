@@ -338,10 +338,12 @@ function renderAdd(){
   if(settings.beurs) h+='<div class="small" style="margin:-2px 0 10px"><span class="tag draft">Beursmodus aan</span> <a href="#" data-act="beursmode" data-v="0">uitzetten</a></div>';
   h+='<div class="card"><div class="seg" id="mode">'+[['catno','Catalogusnr.'],['barcode','Barcode'],['q','Artiest / titel']].map(([v,l])=>`<button data-act="mode" data-v="${v}" class="${s.mode===v?'on':''}">${l}</button>`).join('')+'</div>'
    +`<form id="sf" class="row" style="margin-top:10px"><input class="grow" id="sq" value="${esc(s.q)}" placeholder="${s.mode==='catno'?'bv. SHVL 804':s.mode==='barcode'?'cijfers onder de streepjescode':'artiest en/of titel'}" autocomplete="off" autocapitalize="off" ${s.mode==='barcode'?'inputmode="numeric"':''}><button class="btn primary" type="submit">Zoek</button></form>`
-   +`<div class="row" style="margin-top:10px"><button class="btn small" data-act="scan">Scan barcode</button><button class="btn small" data-act="manual">Zonder Discogs</button></div></div>`;
+   +`<div class="row" style="margin-top:10px;flex-wrap:wrap">${S.photo&&S.photo.photos.length?'':'<label class="btn small">Zoek met foto\'s<input type="file" class="pfile" accept="image/*" multiple style="display:none"></label>'}<button class="btn small" data-act="scan">Scan barcode</button><button class="btn small" data-act="manual">Zonder Discogs</button></div>`
+   +photoSearchBox()+'</div>';
   if(s.loading) h+='<div class="card"><span class="spin"></span> Zoeken…</div>';
   else if(s.err) h+='<div class="alert bad">'+esc(s.err)+'</div>';
   else if(s.results){
+    if(s.read){const r=s.read;h+=`<div class="small muted" style="margin:-4px 2px 10px">Gelezen van de foto's: <b>${esc([[r.artist,r.title].filter(Boolean).join(' – '),r.label,r.catno,r.country,r.year].filter(Boolean).join(' · ')||'weinig')}</b>${r.matrix?'<br>Matrix: '+esc(r.matrix):''}${r.overig?'<br>'+esc(r.overig):''}</div>`}
     if(!s.results.length) h+='<div class="card empty">Niets gevonden. Probeer het catalogusnummer zonder spaties of streepjes, of zoek op artiest.</div>';
     else h+='<div class="card"><h2>'+s.results.length+' persingen</h2><div class="small muted" style="margin:-4px 0 4px">Tik een persing aan voor foto\'s en matrixcodes, of op Kies.</div>'+s.results.map(r=>`<div class="res" data-act="peek" data-id="${r.id}">
       ${r.thumb?`<img src="${esc(r.thumb)}" alt="" loading="lazy">`:'<div class="thumb"></div>'}
@@ -352,7 +354,8 @@ function renderAdd(){
   const recent=records.slice(-3).reverse();
   if(recent.length && !s.results) h+='<div class="card"><h2>Laatst ingevoerd</h2>'+recent.map(rowHtml).join('')+'</div>';
   $('#main').innerHTML=h;
-  $('#sf').onsubmit=e=>{e.preventDefault();S.search.q=$('#sq').value.trim();doSearch()};
+  $('#sf').onsubmit=e=>{e.preventDefault();S.search.q=$('#sq').value.trim();S.search.read=null;doSearch()};
+  document.querySelectorAll('.pfile').forEach(i=>i.onchange=e=>addSearchPhotos([...e.target.files]));
 }
 async function doSearch(){
   const s=S.search; if(!s.q) return;
@@ -379,6 +382,8 @@ async function pick(id){
   const rec=newRec({releaseId:Number(id),thumb:r&&r.thumb,title:r&&r.title,year:r&&Number(r.year)||null,country:r&&r.country,dest:settings.beurs?'beurs':null,quick:!!settings.beurs});
   rec.loading=true;
   records.push(rec);saveRecords();
+  if(S.photo&&S.photo.photos.length&&!rec.quick) S.grade={recId:rec.id,photos:S.photo.photos.slice(),busy:false,err:'',result:null};
+  S.photo=null;S.search.read=null;
   S.editId=rec.id;render();window.scrollTo(0,0);
   try{await loadRelease(rec)}catch(e){rec.loadErr=e.message}
   rec.loading=false;
@@ -678,6 +683,98 @@ function applyGrade(rec){
   S.grade=null;
 }
 
+/* ---------- zoeken met foto's (Claude leest label en hoes) ---------- */
+const READ_SCHEMA={type:'object',additionalProperties:false,
+  required:['artist','title','label','catno','barcode','country','year','format','matrix','overig'],
+  properties:{artist:{type:'string'},title:{type:'string'},label:{type:'string'},catno:{type:'string'},barcode:{type:'string'},
+    country:{type:'string'},year:{type:'string'},format:{type:'string',enum:['LP','single','EP','12inch','anders','onbekend']},
+    matrix:{type:'string'},overig:{type:'string'}}};
+const READ_SYSTEM=`You read photos of a vinyl record (label, front and back cover, sometimes the run-out groove) so that a Dutch record seller can find the exact release on Discogs.
+Copy text exactly as printed. Use an empty string for anything you cannot read; never guess.
+- artist and title: as on the label or cover.
+- label: the record label name as printed on the record label.
+- catno: the catalogue number exactly as printed on the label, with its spaces and dashes (for example "SHVL 804" or "6413 053"). If the label and sleeve differ, take the one on the label.
+- barcode: only the digits of a barcode, if one is visible.
+- country: where it was pressed or made, in English as Discogs names countries (Netherlands, Germany, UK, US, France, Belgium, Europe). Use clues like "Made in Holland" or "Printed in Germany". Empty if there is no clue.
+- year: four digits if a year is printed (℗ or ©), otherwise empty.
+- format: LP, single (7 inch), EP, 12inch (12 inch single or maxi), anders, or onbekend.
+- matrix: text etched or stamped in the run-out groove, if a photo shows it.
+- overig: in Dutch, one short sentence with other details that help pick the right pressing (label colour or design, rim text, "Stereo", a club edition), or an empty string.`;
+const normCat=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function photoState(){if(!S.photo)S.photo={photos:[],busy:false,err:''};return S.photo}
+async function addSearchPhotos(files){
+  const ps=photoState();ps.err='';
+  for(const f of files.slice(0,6)){try{ps.photos.push(await shrinkPhoto(f))}catch(e){ps.err=e.message}}
+  ps.photos=ps.photos.slice(-6);render();
+}
+function photoSearchBox(){
+  const ps=S.photo; if(!ps||(!ps.photos.length&&!ps.err)) return '';
+  let h='<div style="margin-top:10px">';
+  if(ps.photos.length) h+='<div class="gal small" style="margin-top:0">'+ps.photos.map(p=>`<img src="${p}" alt="" style="height:72px">`).join('')+'</div>';
+  h+=`<div class="row" style="flex-wrap:wrap"><label class="btn small">Nog een foto<input type="file" class="pfile" accept="image/*" multiple style="display:none"></label>`;
+  if(ps.photos.length) h+=`<button class="btn small primary" data-act="photosearch" ${ps.busy?'disabled':''}>${ps.busy?'<span class="spin"></span> Claude leest…':'Zoek release ('+ps.photos.length+')'}</button><button class="btn small" data-act="photoclear" ${ps.busy?'disabled':''}>Wissen</button>`;
+  h+='</div>';
+  if(ps.busy) h+='<div class="small muted" style="margin-top:4px">Dit duurt meestal 10 tot 30 seconden.</div>';
+  if(ps.err) h+=`<div class="alert bad">${esc(ps.err)}</div>`;
+  return h+'</div>';
+}
+function rankResults(res,info){
+  const ctry=(info.country||'').toLowerCase(), yr=String(info.year||''), lab=(info.label||'').toLowerCase(), cat=normCat(info.catno);
+  const fmt=info.format, score=r=>{let s=0;const f=(r.format||[]).join(' ');
+    if((r.format||[]).includes('Vinyl'))s+=2;
+    if(cat&&normCat(r.catno)===cat)s+=3;
+    if(ctry&&(r.country||'').toLowerCase()===ctry)s+=3;
+    if(yr&&String(r.year)===yr)s+=2;
+    if(lab&&(r.label||[]).some(l=>l.toLowerCase().includes(lab)||lab.includes(l.toLowerCase())))s+=1;
+    if(fmt==='LP'&&/\bLP\b/.test(f))s+=1; if(fmt==='single'&&/7"|Single/.test(f))s+=1; if(fmt==='12inch'&&/12"/.test(f)&&!/\bLP\b/.test(f))s+=1;
+    return s};
+  return res.map((r,i)=>[r,score(r),i]).sort((a,b)=>b[1]-a[1]||a[2]-b[2]).map(x=>x[0]);
+}
+async function runPhotoSearch(){
+  const ps=photoState(); if(ps.busy||!ps.photos.length) return;
+  ps.busy=true;ps.err='';render();
+  try{
+    const {client}=await claudeClient();
+    const res=await client.beta.messages.create({
+      model:CLAUDE_MODEL,max_tokens:16000,
+      betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+      output_config:{effort:'low',format:{type:'json_schema',schema:READ_SCHEMA}},
+      system:READ_SYSTEM,
+      messages:[{role:'user',content:[
+        ...ps.photos.map(p=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:p.split(',')[1]}})),
+        {type:'text',text:`${ps.photos.length} foto's van één plaat. Lees wat erop staat.`}]}]
+    });
+    if(res.stop_reason==='refusal') throw new Error('Claude wilde deze foto\'s niet lezen.');
+    if(res.stop_reason==='max_tokens') throw new Error('Het antwoord van Claude was onvolledig. Probeer het nog eens.');
+    let info;try{info=JSON.parse(res.content.filter(b=>b.type==='text').map(b=>b.text).join(''))}catch(e){throw new Error('Het antwoord van Claude was onleesbaar. Probeer het nog eens.')}
+    ps.busy=false;
+    await searchFromInfo(info);
+    return;
+  }catch(e){ps.err=e.message&&/Discogs/.test(e.message)?e.message:claudeErr(e)}
+  ps.busy=false;render();
+}
+async function searchFromInfo(info){
+  const s=S.search;
+  s.read=info;s.loading=true;s.err='';s.results=null;render();
+  try{
+    const bc=(info.barcode||'').replace(/\D/g,''), tries=[];
+    if(bc.length>=8) tries.push({barcode:bc});
+    if(info.catno&&info.artist) tries.push({catno:info.catno,artist:info.artist});
+    if(info.catno) tries.push({catno:info.catno},{q:info.catno});
+    if(info.artist&&info.title) tries.push({artist:info.artist,release_title:info.title},{q:info.artist+' '+info.title});
+    else if(info.artist||info.title) tries.push({q:[info.artist,info.title].join(' ').trim()});
+    if(!tries.length) throw new Error('Claude kon geen artiest, titel of catalogusnummer lezen. Maak een scherpere foto van het label.');
+    let res=[];
+    for(const t of tries){
+      const d=await api('/database/search?'+new URLSearchParams(Object.assign({type:'release',per_page:'50'},t)));
+      res=d.results||[]; if(res.length) break;
+    }
+    s.results=rankResults(res,info);
+    if(info.catno){s.mode='catno';s.q=info.catno}else{s.mode='q';s.q=[info.artist,info.title].filter(Boolean).join(' ')}
+  }catch(e){s.err=e.message}
+  s.loading=false;render();
+}
+
 /* ---------- export ---------- */
 function download(name,text,type){
   const blob=new Blob([text],{type});
@@ -916,6 +1013,8 @@ document.addEventListener('click',async e=>{
     case 'drop':{const r=getRec(el.dataset.id);if(r)dropPrices([r]);break}
     case 'dropall':if(el.dataset.sure)dropPrices(staleList());else{el.dataset.sure='1';el.textContent='Tik nog eens: '+staleList().length+' platen 5% lager op Discogs'}break;
     case 'grade':runGrade(rec);break;
+    case 'photosearch':runPhotoSearch();break;
+    case 'photoclear':S.photo=null;render();break;
     case 'gradeclear':S.grade=null;render();break;
     case 'gradeapply':applyGrade(rec);touch();break;
     case 'savekey':{
@@ -930,7 +1029,7 @@ document.addEventListener('click',async e=>{
     case 'qprice':rec.price=Number(v);touch();break;
     case 'beursmode':settings.beurs=v==='1';saveSettings();render();break;
     case 'unquick':rec.quick=false;touch();window.scrollTo(0,0);break;
-    case 'nextquick':dropIfEmpty(S.editId);S.editId=null;S.search.results=null;S.search.q='';render();window.scrollTo(0,0);setTimeout(()=>{const q=$('#sq');q&&q.focus()},50);break;
+    case 'nextquick':dropIfEmpty(S.editId);S.editId=null;S.search.results=null;S.search.q='';S.search.read=null;S.photo=null;render();window.scrollTo(0,0);setTimeout(()=>{const q=$('#sq');q&&q.focus()},50);break;
     case 'updraft':updateListing(rec);break;
     case 'sync':syncSales();break;
     case 'inventory':importInventory();break;
