@@ -338,11 +338,12 @@ function renderAdd(){
   if(settings.beurs) h+='<div class="small" style="margin:-2px 0 10px"><span class="tag draft">Beursmodus aan</span> <a href="#" data-act="beursmode" data-v="0">uitzetten</a></div>';
   h+='<div class="card"><div class="seg" id="mode">'+[['catno','Catalogusnr.'],['barcode','Barcode'],['q','Artiest / titel']].map(([v,l])=>`<button data-act="mode" data-v="${v}" class="${s.mode===v?'on':''}">${l}</button>`).join('')+'</div>'
    +`<form id="sf" class="row" style="margin-top:10px"><input class="grow" id="sq" value="${esc(s.q)}" placeholder="${s.mode==='catno'?'bv. SHVL 804':s.mode==='barcode'?'cijfers onder de streepjescode':'artiest en/of titel'}" autocomplete="off" autocapitalize="off" ${s.mode==='barcode'?'inputmode="numeric"':''}><button class="btn primary" type="submit">Zoek</button></form>`
-   +`<div class="row" style="margin-top:10px;flex-wrap:wrap">${S.photo&&S.photo.photos.length?'':'<label class="btn small">Zoek met foto\'s<input type="file" class="pfile" accept="image/*" multiple style="display:none"></label>'}<button class="btn small" data-act="scan">Scan barcode</button><button class="btn small" data-act="manual">Zonder Discogs</button></div>`
+   +`<div class="row" style="margin-top:10px;flex-wrap:wrap">${S.photo&&S.photo.photos.length?'':'<label class="btn small primary">Foto\'s maken<input type="file" class="pfile" accept="image/*" multiple style="display:none"></label>'}<button class="btn small" data-act="scan">Scan barcode</button><button class="btn small" data-act="manual">Zonder Discogs</button></div>`
    +photoSearchBox()+'</div>';
   if(s.loading) h+='<div class="card"><span class="spin"></span> Zoeken…</div>';
   else if(s.err) h+='<div class="alert bad">'+esc(s.err)+'</div>';
   else if(s.results){
+    if(s.auto&&s.results.length) h+='<div class="alert warn" style="margin-top:0">Kies de juiste persing. Daarna gaat de app automatisch verder.</div>';
     if(s.read){const r=s.read;h+=`<div class="small muted" style="margin:-4px 2px 10px">Gelezen van de foto's: <b>${esc([[r.artist,r.title].filter(Boolean).join(' – '),r.label,r.catno,r.country,r.year].filter(Boolean).join(' · ')||'weinig')}</b>${r.matrix?'<br>Matrix: '+esc(r.matrix):''}${r.overig?'<br>'+esc(r.overig):''}</div>`}
     if(!s.results.length) h+='<div class="card empty">Niets gevonden. Probeer het catalogusnummer zonder spaties of streepjes, of zoek op artiest.</div>';
     else h+='<div class="card"><h2>'+s.results.length+' persingen</h2><div class="small muted" style="margin:-4px 0 4px">Tik een persing aan voor foto\'s en matrixcodes, of op Kies.</div>'+s.results.map(r=>`<div class="res" data-act="peek" data-id="${r.id}">
@@ -382,13 +383,16 @@ async function pick(id){
   const rec=newRec({releaseId:Number(id),thumb:r&&r.thumb,title:r&&r.title,year:r&&Number(r.year)||null,country:r&&r.country,dest:settings.beurs?'beurs':null,quick:!!settings.beurs});
   rec.loading=true;
   records.push(rec);saveRecords();
-  if(S.photo&&S.photo.photos.length&&!rec.quick) S.grade={recId:rec.id,photos:S.photo.photos.slice(),busy:false,err:'',result:null};
-  S.photo=null;S.search.read=null;
+  const auto=!!(S.search.auto&&S.photo&&S.photo.photos.length);
+  if(S.photo&&S.photo.photos.length&&(!rec.quick||auto)) S.grade={recId:rec.id,photos:S.photo.photos.slice(),busy:false,err:'',result:null};
+  S.photo=null;S.search.read=null;S.search.auto=false;
+  if(auto) S.auto={recId:rec.id,busy:true,steps:[],stop:''};
   S.editId=rec.id;render();window.scrollTo(0,0);
   try{await loadRelease(rec)}catch(e){rec.loadErr=e.message}
   rec.loading=false;
   if(!rec.commentManual) rec.comment=buildComment(rec);
   saveRecords(); if(S.editId===rec.id) render();
+  if(auto) await autoFinish(rec);
 }
 
 function ownerSeg(cur){return '<label class="f">Van wie</label><div class="seg">'+owners().map(o=>`<button data-act="owner" data-v="${esc(o.code)}" class="${cur===o.code?'on':''}">${esc(o.code)} · ${esc(o.name)}</button>`).join('')+'</div>'}
@@ -414,6 +418,7 @@ function renderEditor(){
   const dups=sameRelease(rec);
   if(dups.length) h+=`<div class="alert warn"><b>Deze release heb je al${dups.length>1?' '+dups.length+'×':''}.</b><br>`+dups.map(d=>`${esc([d.media,d.sleeve].filter(Boolean).join('/')||'staat nog leeg')} · ${eur(d.price)} · ${esc(STATUS[d.status]||d.status)}${d.dest&&DEST.find(x=>x[0]===d.dest)?' · '+esc(DEST.find(x=>x[0]===d.dest)[1]):''} · ${esc(d.owner||'')} <a href="#" data-act="edit" data-id="${d.id}">bekijken</a>`).join('<br>')+'<div class="small muted" style="margin-top:4px">Geef ze een prijs die past bij het verschil in staat, zodat je jezelf niet onderbiedt.</div></div>';
 
+  h+=autoBox(rec);
   if(rec.quick) return renderQuick(rec,h,sug,prop);
   // staat
   h+='<div class="card"><h2>Staat</h2>'+gradeBox(rec)+'<label class="f">Plaat</label><div class="seg">'+MEDIA.map(([k])=>`<button data-act="media" data-v="${k}" class="${rec.media===k?'on':''}">${k}</button>`).join('')+'</div>'
@@ -462,7 +467,8 @@ function renderEditor(){
   h+='<div class="card"><h2>Status</h2>';
   h+=`<div class="seg">${Object.entries(STATUS).map(([k,l])=>`<button data-act="status" data-v="${k}" class="${rec.status===k?'on':''}">${l}</button>`).join('')}</div>`;
   if(rec.listingId){
-    h+=`<div class="alert ok">Staat op Discogs (listing ${esc(rec.listingId)}${rec.status==='tekoop'?', te koop':rec.status==='draft'?', Draft':''}). <a href="https://www.discogs.com/sell/manage_edit?item_id=${esc(rec.listingId)}" target="_blank" rel="noopener">Openen op Discogs</a>. Foto's, sticker en For Sale doe je zelf.</div>`;
+    h+=`<div class="alert ok">Staat op Discogs (listing ${esc(rec.listingId)}${rec.status==='tekoop'?', te koop':rec.status==='draft'?', Draft':''}). <a href="https://www.discogs.com/sell/manage_edit?item_id=${esc(rec.listingId)}" target="_blank" rel="noopener">Openen op Discogs</a>.${rec.status==='draft'?' Wacht op jouw akkoord om te koop te zetten.':''}</div>`;
+    if(rec.status==='draft') h+=`<button class="btn primary" style="width:100%;margin-top:4px" data-act="live" ${S.busy?'disabled':''}>Zet te koop op Discogs</button>`;
     if(rec.status!=='verkocht'&&rec.releaseId) h+=`<button class="btn" style="width:100%;margin-top:4px" data-act="updraft" ${S.busy?'disabled':''}>${rec.dirty?'Wijzigingen bijwerken op Discogs':'Bijwerken op Discogs'}</button>${rec.dirty?'<div class="small muted" style="margin-top:4px">Je hebt prijs, staat of tekst aangepast sinds Discogs het laatst is bijgewerkt.</div>':''}`;
   }
   if(rec.status==='verkocht') h+=`<label class="f">Verkocht voor</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="soldPrice" inputmode="decimal" value="${rec.soldPrice!=null?String(rec.soldPrice).replace('.',','):''}" placeholder="${rec.price!=null?String(rec.price).replace('.',','):''}"></div>`;
@@ -519,6 +525,9 @@ function renderList(){
     h+=`<div class="sum"><span>${k?`<span class="badge ${k}">${esc(l)}</span>`:esc(l)} <span class="muted small">${g.length}×</span></span><b>${k==='plato'?'<span class="muted small">bulk</span>':eur(g.reduce((a,r)=>a+(r.price||0),0))}</b></div>`}
   if(!open.length) h+='<div class="small muted">Niets.</div>';
   h+='</div>';
+  // drafts die wachten op akkoord
+  const drafts=records.filter(r=>r.status==='draft'&&r.listingId);
+  if(drafts.length) h+=`<div class="card"><h2>Wacht op je akkoord (${drafts.length})</h2><div class="small muted">Drafts op Discogs. Tik er een aan en kies "Zet te koop op Discogs".</div>`+drafts.slice().reverse().slice(0,15).map(rowHtml).join('')+(drafts.length>15?`<div class="small muted" style="margin-top:6px"><a href="#" data-act="filter" data-k="status" data-v="draft">Alle ${drafts.length} tonen</a></div>`:'')+'</div>';
   // lang te koop
   const stale=staleList(), noDate=records.filter(r=>r.status==='tekoop'&&r.listingId&&!r.posted).length;
   if(stale.length||noDate){
@@ -712,13 +721,15 @@ function photoSearchBox(){
   let h='<div style="margin-top:10px">';
   if(ps.photos.length) h+='<div class="gal small" style="margin-top:0">'+ps.photos.map(p=>`<img src="${p}" alt="" style="height:72px">`).join('')+'</div>';
   h+=`<div class="row" style="flex-wrap:wrap"><label class="btn small">Nog een foto<input type="file" class="pfile" accept="image/*" multiple style="display:none"></label>`;
-  if(ps.photos.length) h+=`<button class="btn small primary" data-act="photosearch" ${ps.busy?'disabled':''}>${ps.busy?'<span class="spin"></span> Claude leest…':'Zoek release ('+ps.photos.length+')'}</button><button class="btn small" data-act="photoclear" ${ps.busy?'disabled':''}>Wissen</button>`;
+  if(ps.photos.length) h+=`<button class="btn small primary" data-act="auto" ${ps.busy?'disabled':''}>${ps.busy?'<span class="spin"></span> Claude leest…':'Automatisch invoeren ('+ps.photos.length+')'}</button><button class="btn small" data-act="photosearch" ${ps.busy?'disabled':''}>Alleen zoeken</button><button class="btn small" data-act="photoclear" ${ps.busy?'disabled':''}>Wissen</button>`;
   h+='</div>';
   if(ps.busy) h+='<div class="small muted" style="margin-top:4px">Dit duurt meestal 10 tot 30 seconden.</div>';
+  else if(ps.photos.length) h+='<div class="small muted" style="margin-top:4px">Voor automatisch invoeren: label, voorkant, achterkant en de plaat schuin onder een lamp.</div>';
   if(ps.err) h+=`<div class="alert bad">${esc(ps.err)}</div>`;
   return h+'</div>';
 }
-function rankResults(res,info){
+function scoreResult(r,info){return rankScore(info)(r)}
+function rankScore(info){
   const ctry=(info.country||'').toLowerCase(), yr=String(info.year||''), lab=(info.label||'').toLowerCase(), cat=normCat(info.catno);
   const fmt=info.format, score=r=>{let s=0;const f=(r.format||[]).join(' ');
     if((r.format||[]).includes('Vinyl'))s+=2;
@@ -728,30 +739,19 @@ function rankResults(res,info){
     if(lab&&(r.label||[]).some(l=>l.toLowerCase().includes(lab)||lab.includes(l.toLowerCase())))s+=1;
     if(fmt==='LP'&&/\bLP\b/.test(f))s+=1; if(fmt==='single'&&/7"|Single/.test(f))s+=1; if(fmt==='12inch'&&/12"/.test(f)&&!/\bLP\b/.test(f))s+=1;
     return s};
+  return score;
+}
+function rankResults(res,info){
+  const score=rankScore(info);
   return res.map((r,i)=>[r,score(r),i]).sort((a,b)=>b[1]-a[1]||a[2]-b[2]).map(x=>x[0]);
 }
 async function runPhotoSearch(){
   const ps=photoState(); if(ps.busy||!ps.photos.length) return;
   ps.busy=true;ps.err='';render();
-  try{
-    const {client}=await claudeClient();
-    const res=await client.beta.messages.create({
-      model:CLAUDE_MODEL,max_tokens:16000,
-      betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
-      output_config:{effort:'low',format:{type:'json_schema',schema:READ_SCHEMA}},
-      system:READ_SYSTEM,
-      messages:[{role:'user',content:[
-        ...ps.photos.map(p=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:p.split(',')[1]}})),
-        {type:'text',text:`${ps.photos.length} foto's van één plaat. Lees wat erop staat.`}]}]
-    });
-    if(res.stop_reason==='refusal') throw new Error('Claude wilde deze foto\'s niet lezen.');
-    if(res.stop_reason==='max_tokens') throw new Error('Het antwoord van Claude was onvolledig. Probeer het nog eens.');
-    let info;try{info=JSON.parse(res.content.filter(b=>b.type==='text').map(b=>b.text).join(''))}catch(e){throw new Error('Het antwoord van Claude was onleesbaar. Probeer het nog eens.')}
-    ps.busy=false;
-    await searchFromInfo(info);
-    return;
-  }catch(e){ps.err=e.message&&/Discogs/.test(e.message)?e.message:claudeErr(e)}
-  ps.busy=false;render();
+  let info;
+  try{info=await readPhotos(ps.photos)}catch(e){ps.err=claudeErr(e);ps.busy=false;render();return}
+  ps.busy=false;S.search.auto=false;
+  await searchFromInfo(info);
 }
 async function searchFromInfo(info){
   const s=S.search;
@@ -765,14 +765,140 @@ async function searchFromInfo(info){
     else if(info.artist||info.title) tries.push({q:[info.artist,info.title].join(' ').trim()});
     if(!tries.length) throw new Error('Claude kon geen artiest, titel of catalogusnummer lezen. Maak een scherpere foto van het label.');
     let res=[];
+    s.via=null;
     for(const t of tries){
       const d=await api('/database/search?'+new URLSearchParams(Object.assign({type:'release',per_page:'50'},t)));
-      res=d.results||[]; if(res.length) break;
+      res=d.results||[]; if(res.length){s.via=t.barcode?'barcode':t.catno?'catno':'q';break}
     }
     s.results=rankResults(res,info);
     if(info.catno){s.mode='catno';s.q=info.catno}else{s.mode='q';s.q=[info.artist,info.title].filter(Boolean).join(' ')}
   }catch(e){s.err=e.message}
   s.loading=false;render();
+}
+
+/* ---------- automatisch invoeren: foto's → Draft ---------- */
+async function readPhotos(photos){
+  const {client}=await claudeClient();
+  const res=await client.beta.messages.create({
+    model:CLAUDE_MODEL,max_tokens:16000,
+    betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+    output_config:{effort:'low',format:{type:'json_schema',schema:READ_SCHEMA}},
+    system:READ_SYSTEM,
+    messages:[{role:'user',content:[
+      ...photos.map(p=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:p.split(',')[1]}})),
+      {type:'text',text:`${photos.length} foto's van één plaat. Lees wat erop staat.`}]}]
+  });
+  if(res.stop_reason==='refusal') throw new Error('Claude wilde deze foto\'s niet lezen.');
+  if(res.stop_reason==='max_tokens') throw new Error('Het antwoord van Claude was onvolledig. Probeer het nog eens.');
+  try{return JSON.parse(res.content.filter(b=>b.type==='text').map(b=>b.text).join(''))}
+  catch(e){throw new Error('Het antwoord van Claude was onleesbaar. Probeer het nog eens.')}
+}
+// kiest zelf een persing als het duidelijk is; anders null (dan kiest Daniel)
+async function confidentPick(res,info){
+  if(!res.length) return null;
+  if(S.search.via==='barcode'&&res.length===1) return res[0].id;
+  const sc=res.map(r=>scoreResult(r,info)), cat=normCat(info.catno);
+  const top=sc[0], second=sc.length>1?sc[1]:-99;
+  if(cat&&normCat(res[0].catno)===cat&&top-second>=2) return res[0].id;
+  if(res.length===1&&cat&&normCat(res[0].catno)===cat) return res[0].id;
+  // gelijkspel: de uitloopgroef (matrix) laten beslissen
+  const toks=String(info.matrix||'').split(/\s+/).map(normCat).filter(t=>t.length>=4);
+  if(toks.length){
+    const cands=res.filter((r,i)=>sc[i]===top).slice(0,6);
+    const hits=[];
+    const full=normCat(info.matrix);
+    for(const r of cands){try{const rel=await getRelease(r.id);const vals=(rel.identifiers||[]).map(i=>normCat(i.value)).filter(v=>v.length>=4);const ids=vals.join(' ');
+      hits.push([r.id,(vals.some(v=>v.includes(full)||full.includes(v))?10:0)+toks.filter(t=>ids.includes(t)).length])}catch(e){}}
+    const best=Math.max(0,...hits.map(h=>h[1]));
+    const winners=hits.filter(h=>h[1]===best);
+    if(best>0&&winners.length===1) return winners[0][0];
+  }
+  return null;
+}
+async function runAuto(){
+  const ps=photoState(); if(ps.busy||!ps.photos.length) return;
+  ps.busy=true;ps.err='';render();
+  let info;
+  try{info=await readPhotos(ps.photos)}catch(e){ps.err=claudeErr(e);ps.busy=false;render();return}
+  ps.busy=false;
+  await searchFromInfo(info);
+  const res=S.search.results||[];
+  if(!res.length){if(!S.search.err)toast('Niets gevonden op Discogs. Zoek zelf verder of voeg een scherpere labelfoto toe.');return}
+  let id=null;try{id=await confidentPick(res,info)}catch(e){}
+  S.search.auto=true;
+  if(id) return pick(id);
+  toast('Meerdere persingen mogelijk. Kies de juiste, dan gaat de app verder.');
+  render();
+}
+function countrySticker(rec){return rec.country&&!/Netherlands|Europe|Unknown|UK & Europe/i.test(rec.country)?({Germany:'German',UK:'UK',US:'US',France:'French',Belgium:'Belgian',Italy:'Italian',Spain:'Spanish',Japan:'Japanese',Australia:'Australian',Canada:'Canadian',Sweden:'Swedish',Denmark:'Danish',Norway:'Norwegian',Yugoslavia:'Yugoslavian',Portugal:'Portuguese',Greece:'Greek',Brazil:'Brazilian',Argentina:'Argentinian','New Zealand':'New Zealand','South Africa':'South African',Israel:'Israeli',Turkey:'Turkish',Mexico:'Mexican'}[rec.country]||null):null}
+async function autoFinish(rec){
+  const A=S.auto={recId:rec.id,busy:true,steps:[],stop:''};
+  const step=(t,ok)=>{A.steps.push([ok!==false,t]);if(S.editId===rec.id)render()};
+  const halt=t=>{A.stop=t;A.busy=false;if(S.editId===rec.id)render()};
+  step('Persing gekozen: '+[rec.country,rec.year].filter(Boolean).join(' '));
+  if(rec.loadErr) return halt('Gegevens van Discogs ophalen lukte niet: '+rec.loadErr);
+  // graden
+  const g=S.grade&&S.grade.recId===rec.id?S.grade:null;
+  if(!g||!g.photos.length) return halt('Geen foto\'s om te graden.');
+  await runGrade(rec);
+  if(g.err) return halt('Graden lukte niet: '+g.err);
+  const r=g.result;
+  applyGrade(rec);
+  step(`Gegradeerd: plaat ${r.media} · hoes ${r.sleeve} (zekerheid ${r.zekerheid})`,r.zekerheid!=='laag');
+  if(!rec.sticker){const c=countrySticker(rec);if(c)rec.sticker=c+' pressing'}
+  // prijs
+  const p=proposal(rec);
+  if(p!=null&&rec.price==null) rec.price=p;
+  if(rec.price!=null) step('Prijs '+eur(rec.price)+' ('+(proposalParts(rec)&&proposalParts(rec).base==='med'?'mediaan':'Discogs-advies ×0,85')+(sleeveFactor(rec)!==1?', hoes telt mee':'')+')');
+  // bestemming
+  const [adv,why]=adviseDest(rec);
+  if(!rec.quick&&adv) rec.dest=adv;
+  if(rec.dest) step('Bestemming '+DEST.find(d=>d[0]===rec.dest)[1]+(adv&&rec.dest===adv?' ('+why+')':''));
+  rec.updated=new Date().toISOString();
+  if(!rec.commentManual) rec.comment=buildComment(rec);
+  saveRecords();
+  step('Commentaar en eigenaar ('+(rec.owner||'?')+' · '+ownerName(rec.owner)+') ingevuld');
+  // draft?
+  if(rec.quick){step('Klaar voor de beurs.');A.busy=false;return halt('')}
+  if(!r||r.media==='onbekend'||!rec.media) return halt('De staat van de plaat was niet te zien. Voeg een foto van de plaat toe en tik op "Laat Claude graden".');
+  if(!rec.sleeve) return halt('De staat van de hoes was niet te zien. Kies hem zelf.');
+  if(rec.price==null) return halt('Geen prijsadvies van Discogs. Vul zelf een prijs in.');
+  if(!['discogs','apart'].includes(rec.dest)){step('Klaar. Voor '+(rec.dest?DEST.find(d=>d[0]===rec.dest)[1]:'deze plaat')+' is geen Draft nodig.');return halt('')}
+  if(needsListen(rec)) return halt('Eerst luisteren: deze zit rond €15 of meer. Zet daarna "Beluisterd", kies hoe hij klonk en tik op "Zet als Draft op Discogs".');
+  if(r.zekerheid==='laag') return halt('Claude twijfelt over de grading. Kijk even naar de staat en tik dan op "Zet als Draft op Discogs".');
+  const err=await doDraft(rec);
+  if(rec.listingId) step('Draft op Discogs gezet. Te koop zetten doe je met de knop hieronder.');
+  else return halt('Draft maken lukte niet: '+(err||'onbekende fout'));
+  A.busy=false;if(S.editId===rec.id)render();
+}
+function autoBox(rec){
+  const A=S.auto; if(!A||A.recId!==rec.id) return '';
+  let h='<div class="card"><h2>Automatisch</h2>'+A.steps.map(([ok,t])=>`<div class="small" style="padding:2px 0">${ok?'<span style="color:var(--ok)">✓</span>':'<span style="color:var(--warn)">!</span>'} ${esc(t)}</div>`).join('');
+  if(A.busy) h+='<div class="small muted" style="padding:2px 0"><span class="spin"></span> Bezig…</div>';
+  if(A.stop) h+=`<div class="alert warn">${esc(A.stop)}</div>`;
+  return h+'</div>';
+}
+function confirmLive(rec){
+  $('#modal').innerHTML=`<div class="overlay" data-act="closemodal"><div class="sheet"><h3>Te koop zetten op Discogs?</h3>
+   <div class="small"><b>${esc(rec.artist)} – ${esc(rec.title)}</b><br>${esc(COND[rec.media]||'')} / ${esc(COND[rec.sleeve]||'')}<br>Prijs ${eur(rec.price)} · private comments "${esc(rec.owner)}"</div>
+   <div class="alert" style="white-space:pre-wrap">${esc(rec.comment)}</div>
+   <div class="small muted">Daarna is hij echt te koop. De sticker plak je zelf.</div>
+   <div class="row" style="margin-top:12px"><button class="btn grow" data-act="closemodal">Annuleren</button><button class="btn primary grow" data-act="dolive">Ja, zet te koop</button></div></div></div>`;
+}
+async function goLive(rec){
+  if(S.busy||!rec.listingId) return; S.busy='live';
+  const btn=document.querySelector('[data-act=dolive]'); if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span>'}
+  try{
+    const l=await api('/marketplace/listings/'+rec.listingId+'?curr_abbr=EUR');
+    if(l.status==='Sold'){rec.status='verkocht';throw new Error('Deze plaat is al verkocht op Discogs')}
+    if(l.status!=='For Sale'){
+      await api('/marketplace/listings/'+rec.listingId,{method:'POST',body:listingBody(rec,'For Sale')});
+      const c=await api('/marketplace/listings/'+rec.listingId+'?curr_abbr=EUR');
+      if(c.status!=='For Sale') throw new Error('Discogs zette hem op "'+c.status+'" in plaats van te koop.');
+    }
+    rec.status='tekoop';rec.dirty=false;rec.posted=new Date().toISOString();toast('Staat te koop');
+  }catch(e){toast(e.message)}
+  saveRecords();S.busy=false;$('#modal').innerHTML='';render();
 }
 
 /* ---------- export ---------- */
@@ -813,7 +939,7 @@ async function doDraft(rec){
   if(S.busy||rec.listingId) return;
   S.busy='draft';
   const btn=document.querySelector('[data-act=dodraft]'); if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span>'}
-  const body=listingBody(rec,'Draft');
+  const body=listingBody(rec,'Draft');let err='';
   try{
     if(!settings.username){const me=await api('/oauth/identity');settings.username=me.username;saveSettings()}
     // staat er al een losse Draft van deze plaat (bv. na een eerdere poging)? dan die koppelen
@@ -845,8 +971,9 @@ async function doDraft(rec){
         toast('Let op: status was '+l.status+', teruggezet naar Draft');
       } else toast('Draft aangemaakt');
     }catch(e){toast('Draft aangemaakt (controle lukte niet)')}
-  }catch(e){toast(e.message)}
+  }catch(e){toast(e.message);err=e.message}
   S.busy=false;$('#modal').innerHTML='';render();
+  return err;
 }
 async function pushListing(rec){
   const l=await api('/marketplace/listings/'+rec.listingId+'?curr_abbr=EUR');
@@ -1014,6 +1141,9 @@ document.addEventListener('click',async e=>{
     case 'dropall':if(el.dataset.sure)dropPrices(staleList());else{el.dataset.sure='1';el.textContent='Tik nog eens: '+staleList().length+' platen 5% lager op Discogs'}break;
     case 'grade':runGrade(rec);break;
     case 'photosearch':runPhotoSearch();break;
+    case 'auto':runAuto();break;
+    case 'live':confirmLive(rec);break;
+    case 'dolive':goLive(rec);break;
     case 'photoclear':S.photo=null;render();break;
     case 'gradeclear':S.grade=null;render();break;
     case 'gradeapply':applyGrade(rec);touch();break;
@@ -1023,7 +1153,7 @@ document.addEventListener('click',async e=>{
       try{const {client}=await claudeClient();await client.models.list({limit:1});out.innerHTML='Werkt'}
       catch(err){out.innerHTML='<span style="color:var(--bad)">'+esc(claudeErr(err))+'</span>'}
       break}
-    case 'back':dropIfEmpty(S.editId);S.editId=null;render();break;
+    case 'back':dropIfEmpty(S.editId);S.editId=null;S.search.auto=false;render();break;
     case 'reload':rec.loadErr='';rec.loading=true;render();try{await loadRelease(rec)}catch(err){rec.loadErr=err.message}rec.loading=false;touch();break;
     case 'media':rec.media=v;touch();break;
     case 'qprice':rec.price=Number(v);touch();break;
