@@ -147,7 +147,7 @@ const LS = {
   get(k,d){try{const v=localStorage.getItem('werkbak.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
   set(k,v){try{localStorage.setItem('werkbak.'+k,JSON.stringify(v))}catch(e){toast('Opslaan mislukt: '+e.message)}}
 };
-let settings = Object.assign({token:'',username:'',allowOffers:true,location:'',defaultOwner:'hj',closing:'',lastSearchMode:'catno',owners:DEFAULT_OWNERS,lastBackup:null,beurs:false,lastSync:null}, LS.get('settings',{}));
+let settings = Object.assign({token:'',username:'',allowOffers:true,location:'',defaultOwner:'hj',closing:'',lastSearchMode:'catno',owners:DEFAULT_OWNERS,lastBackup:null,beurs:false,lastSync:null,claudeKey:''}, LS.get('settings',{}));
 const owners=()=>settings.owners&&settings.owners.length?settings.owners:DEFAULT_OWNERS;
 const ownerName=c=>{const o=owners().find(o=>o.code===c);return o?o.name:(c||'onbekend')};
 let records = LS.get('records',[]);
@@ -160,7 +160,7 @@ if(records.some(isEmptyRec)){records=records.filter(r=>!isEmptyRec(r));saveRecor
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 
 /* ---------- state ---------- */
-const S = {tab:'add', editId:null, busy:false, search:{mode:settings.lastSearchMode||'catno',q:'',results:null,loading:false,err:''}, filter:{dest:'all',owner:'all',status:'all',q:''}};
+const S = {tab:'add', editId:null, busy:false, grade:null, search:{mode:settings.lastSearchMode||'catno',q:'',results:null,loading:false,err:''}, filter:{dest:'all',owner:'all',status:'all',q:''}};
 
 /* ---------- hulpjes ---------- */
 const $ = s=>document.querySelector(s);
@@ -248,7 +248,25 @@ async function loadRelease(rec){
 
 /* ---------- logica ---------- */
 function suggestionFor(rec){return rec.suggestions&&rec.media?rec.suggestions[COND[rec.media]]:null}
-function proposal(rec){const s=suggestionFor(rec);if(s==null)return null;return round50(s*0.85)}
+// staat-factoren t.o.v. de mediaan uit de verkoopgeschiedenis (die ligt meestal rond VG+)
+const COND_FACTOR={M:1.4,NM:1.3,'VG+':1,VG:0.65,'G+':0.45,G:0.3,F:0.15,P:0.1};
+function sleeveFactor(rec){const s=rec.sleeve;if(!s||['M','NM','VG+','NG'].includes(s))return 1;if(s==='VG')return 0.85;if(s==='G+')return 0.7;if(s==='Generic'||s==='Geen')return rec.isSingle?0.95:0.6;return 0.6}
+function proposalParts(rec){
+  const sf=sleeveFactor(rec), med=rec.hist&&rec.hist.med;
+  if(med!=null&&rec.media){const cf=COND_FACTOR[rec.media]||1;return {base:'med',from:med,val:round50(med*cf*sf),cf,sf}}
+  const s=suggestionFor(rec);if(s==null)return null;
+  return {base:'sugg',from:s,val:round50(s*0.85*sf),sf};
+}
+function proposal(rec){const p=proposalParts(rec);return p?p.val:null}
+const fx=v=>'×'+String(Math.round(v*100)/100).replace('.',',');
+function proposalWhy(rec){const p=proposalParts(rec);if(!p)return '';
+  const hoes=p.sf!==1?` · hoes ${esc(rec.sleeve)} ${fx(p.sf)}`:'';
+  return p.base==='med'?`Voorstel = mediaan verkocht ${eur(p.from)} · plaat ${esc(rec.media)} ${fx(p.cf)}${hoes}`
+    :`Voorstel = Discogs-advies ${eur(p.from)} ×0,85${hoes}. Vul de mediaan in voor een beter voorstel.`}
+const sameRelease=rec=>rec.releaseId?records.filter(r=>r!==rec&&r.releaseId===rec.releaseId&&r.status!=='verkocht'):[];
+const ageDays=r=>{const d=r.lastDrop||r.posted;return d?(Date.now()-new Date(d))/864e5:null};
+const staleList=()=>records.filter(r=>r.status==='tekoop'&&r.listingId&&r.price>1&&ageDays(r)>=90).sort((a,b)=>ageDays(b)-ageDays(a));
+const dropTo=p=>{let n=Math.floor(p*0.95*2)/2;if(n>=p)n=p-0.5;return Math.max(1,n)};
 function manyWants(rec){return (rec.want||0)>=150 || ((rec.want||0)>20 && (rec.want||0)>(rec.have||0))}
 function adviseDest(rec){
   const p = rec.price!=null?rec.price:proposal(rec);
@@ -329,7 +347,7 @@ function renderAdd(){
       ${r.thumb?`<img src="${esc(r.thumb)}" alt="" loading="lazy">`:'<div class="thumb"></div>'}
       <div class="grow"><div class="t">${esc(r.title)}</div><div class="m">${esc([(r.label||[])[0],r.catno].filter(Boolean).join(' · '))}</div>
       <div class="m">${esc([r.country,r.year,(r.format||[]).join(', ')].filter(Boolean).join(' · '))}</div>
-      ${r.community?`<div class="m">${r.community.want} wants · ${r.community.have} haves</div>`:''}</div><button class="btn small" data-act="pick" data-id="${r.id}">Kies</button></div>`).join('')+'</div>';
+      ${r.community?`<div class="m">${r.community.want} wants · ${r.community.have} haves</div>`:''}${(n=>n?`<div class="m"><span class="tag sold">al ${n}× in je lijst</span></div>`:'')(records.filter(x=>x.releaseId===r.id&&x.status!=='verkocht').length)}</div><button class="btn small" data-act="pick" data-id="${r.id}">Kies</button></div>`).join('')+'</div>';
   }
   const recent=records.slice(-3).reverse();
   if(recent.length && !s.results) h+='<div class="card"><h2>Laatst ingevoerd</h2>'+recent.map(rowHtml).join('')+'</div>';
@@ -388,10 +406,12 @@ function renderEditor(){
   if(rec.images&&rec.images.length) h+=galleryHtml(rec.images,'small');
   if(rec.identifiers&&rec.identifiers.length) h+=`<details style="margin-top:8px"><summary>Matrix / barcodes (${rec.identifiers.length})</summary><div class="idents">${rec.identifiers.map(esc).join('<br>')}</div></details>`;
   h+='</div>';
+  const dups=sameRelease(rec);
+  if(dups.length) h+=`<div class="alert warn"><b>Deze release heb je al${dups.length>1?' '+dups.length+'×':''}.</b><br>`+dups.map(d=>`${esc([d.media,d.sleeve].filter(Boolean).join('/')||'staat nog leeg')} · ${eur(d.price)} · ${esc(STATUS[d.status]||d.status)}${d.dest&&DEST.find(x=>x[0]===d.dest)?' · '+esc(DEST.find(x=>x[0]===d.dest)[1]):''} · ${esc(d.owner||'')} <a href="#" data-act="edit" data-id="${d.id}">bekijken</a>`).join('<br>')+'<div class="small muted" style="margin-top:4px">Geef ze een prijs die past bij het verschil in staat, zodat je jezelf niet onderbiedt.</div></div>';
 
   if(rec.quick) return renderQuick(rec,h,sug,prop);
   // staat
-  h+='<div class="card"><h2>Staat</h2><label class="f">Plaat</label><div class="seg">'+MEDIA.map(([k])=>`<button data-act="media" data-v="${k}" class="${rec.media===k?'on':''}">${k}</button>`).join('')+'</div>'
+  h+='<div class="card"><h2>Staat</h2>'+gradeBox(rec)+'<label class="f">Plaat</label><div class="seg">'+MEDIA.map(([k])=>`<button data-act="media" data-v="${k}" class="${rec.media===k?'on':''}">${k}</button>`).join('')+'</div>'
    +'<label class="f">Hoes</label><div class="seg">'+SLEEVE.map(([k])=>`<button data-act="sleeve" data-v="${k}" class="${rec.sleeve===k?'on':''}">${k}</button>`).join('')+'</div>'
    +`<label class="f">Hoe beoordeeld</label><div class="seg"><button data-act="graded" data-v="visual" class="${rec.graded!=='played'?'on':''}">Visually graded</button><button data-act="graded" data-v="played" class="${rec.graded==='played'?'on':''}">Beluisterd</button></div>`;
   if(rec.graded==='played') h+='<label class="f">Hoe klonk hij</label><div class="chips">'+SOUND.map(([k,l])=>`<button data-act="sound" data-v="${k}" class="${(rec.sound||[]).includes(k)?'on':''}">${l}</button>`).join('')+'</div>';
@@ -409,10 +429,13 @@ function renderEditor(){
       <div class="stat"><b>${rec.have!=null?rec.have:'–'}</b><span>Haves</span></div></div>`;
     if(rec.suggErr) h+=`<div class="small muted" style="margin-top:6px">Geen prijsadvies: ${esc(rec.suggErr)}</div>`;
     if(rec.blocked) h+='<div class="alert bad">Deze release mag niet verkocht worden op Discogs.</div>';
-    h+=`<div class="small muted" style="margin-top:8px">Het advies ligt vaak boven wat echt verkocht wordt. Check bij twijfel de <a href="https://www.discogs.com/sell/release/${rec.releaseId}" target="_blank" rel="noopener">verkooppagina</a> van deze release (daar via "View sales history details" naar de verkoopgeschiedenis).</div>`;
+    const hv=k=>rec.hist&&rec.hist[k]!=null?String(rec.hist[k]).replace('.',','):'';
+    h+=`<label class="f">Echt verkocht (uit de verkoopgeschiedenis)</label><div class="row"><input data-f="histLow" inputmode="decimal" placeholder="Laag" value="${hv('low')}"><input data-f="histMed" inputmode="decimal" placeholder="Mediaan" value="${hv('med')}"><input data-f="histHigh" inputmode="decimal" placeholder="Hoog" value="${hv('high')}"></div>`
+     +`<div class="small muted" style="margin-top:4px">Het Discogs-advies ligt vaak boven wat echt betaald wordt. Open de <a href="https://www.discogs.com/sell/release/${rec.releaseId}" target="_blank" rel="noopener">verkooppagina</a>, tik op "View sales history details" en neem laag, mediaan en hoog over.</div>`;
   }
   h+=`<label class="f">Vraagprijs</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="price" inputmode="decimal" value="${rec.price!=null?String(rec.price).replace('.',','):''}" placeholder="${prop!=null?String(prop).replace('.',','):'0,00'}">`
    +(prop!=null?`<button class="btn small" data-act="useprop">Voorstel ${eur(prop)}</button>`:'')+'</div>';
+  if(prop!=null) h+=`<div class="small muted" style="margin-top:4px">${proposalWhy(rec)}</div>`;
   if(needsListen(rec)) h+='<div class="alert warn"><b>Eerst luisteren.</b> Deze plaat zit rond €15 of meer. Speel hem af en zet de beoordeling op "Beluisterd".</div>';
   h+='</div>';
 
@@ -446,13 +469,14 @@ function renderEditor(){
   }
   h+=`<div class="row" style="margin-top:12px"><button class="btn grow" data-act="back">Klaar</button><button class="btn danger" data-act="del">Verwijderen</button></div></div>`;
   $('#main').innerHTML=h;
+  const gf=$('#gfile'); if(gf) gf.onchange=e=>addGradePhotos(rec,[...e.target.files]);
 }
 
 function renderQuick(rec,h,sug,prop){
   h+='<div class="card"><h2>Staat</h2><label class="f">Plaat</label><div class="seg">'+MEDIA.slice(0,6).map(([k])=>`<button data-act="media" data-v="${k}" class="${rec.media===k?'on':''}">${k}</button>`).join('')+'</div>'
    +'<label class="f">Hoes</label><div class="seg">'+SLEEVE.filter(x=>!['F','P','NG'].includes(x[0])).map(([k])=>`<button data-act="sleeve" data-v="${k}" class="${rec.sleeve===k?'on':''}">${k}</button>`).join('')+'</div></div>';
   h+='<div class="card"><h2>Prijs</h2>';
-  if(rec.releaseId) h+=`<div class="small muted">Advies ${rec.media?esc(rec.media):''}: <b>${eur(sug)}</b> · laagste ${eur(rec.lowest)} · ${rec.want!=null?rec.want:'–'} wants</div>`;
+  if(rec.releaseId) h+=`<div class="small muted">Advies ${rec.media?esc(rec.media):''}: <b>${eur(sug)}</b> · laagste ${eur(rec.lowest)} · ${rec.want!=null?rec.want:'–'} wants${sleeveFactor(rec)!==1?' · hoes '+esc(rec.sleeve)+' telt mee in het voorstel':''}</div>`;
   const quickPrices=[3,5,7.5,10,12.5,15];
   h+='<div class="seg" style="margin-top:8px">'+quickPrices.map(p=>`<button data-act="qprice" data-v="${p}" class="${rec.price===p?'on':''}">${eur(p)}</button>`).join('')+'</div>';
   h+=`<div class="big-price" style="margin-top:8px"><span style="font-size:22px">€</span><input data-f="price" inputmode="decimal" value="${rec.price!=null?String(rec.price).replace('.',','):''}" placeholder="${prop!=null?String(prop).replace('.',','):'0,00'}">`+(prop!=null?`<button class="btn small" data-act="useprop">Voorstel ${eur(prop)}</button>`:'')+'</div>';
@@ -467,8 +491,8 @@ function rowHtml(r){
   const price=r.status==='verkocht'&&r.soldPrice!=null?r.soldPrice:r.price;
   return `<div class="res" data-act="edit" data-id="${r.id}">${r.thumb?`<img src="${esc(r.thumb)}" alt="" loading="lazy">`:'<div class="thumb"></div>'}
   <div class="grow"><div class="t">${esc(r.artist||'?')} – ${esc(r.title||'')}</div>
-  <div class="m">${esc([r.media&&r.sleeve?r.media+'/'+r.sleeve:r.media,r.catno,r.owner].filter(Boolean).join(' · '))}</div>
-  <div class="m" style="margin-top:3px">${r.dest&&DEST.find(d=>d[0]===r.dest)?`<span class="badge ${r.dest}">${esc(DEST.find(d=>d[0]===r.dest)[1])}</span> `:''}${r.status!=='nieuw'?`<span class="tag ${r.status==='draft'||r.status==='tekoop'?'draft':'sold'}">${esc(STATUS[r.status]||r.status)}</span>`:''}${r.dirty?' <span class="tag sold">niet bijgewerkt</span>':''}</div></div>
+  <div class="m">${esc([r.media&&r.sleeve?r.media+'/'+r.sleeve:r.media,r.catno].filter(Boolean).join(' · '))}</div>
+  <div class="m" style="margin-top:3px">${r.dest&&DEST.find(d=>d[0]===r.dest)?`<span class="badge ${r.dest}">${esc(DEST.find(d=>d[0]===r.dest)[1])}</span> `:''}<span class="tag" title="${esc(ownerName(r.owner))}">${esc(r.owner||'?')}</span> ${r.status!=='nieuw'?`<span class="tag ${r.status==='draft'||r.status==='tekoop'?'draft':'sold'}">${esc(STATUS[r.status]||r.status)}</span>`:''}${r.dirty?' <span class="tag sold">niet bijgewerkt</span>':''}</div></div>
   <div style="font-weight:700;white-space:nowrap">${eur(price)}</div></div>`;
 }
 function filtered(){
@@ -490,22 +514,25 @@ function renderList(){
     h+=`<div class="sum"><span>${k?`<span class="badge ${k}">${esc(l)}</span>`:esc(l)} <span class="muted small">${g.length}×</span></span><b>${k==='plato'?'<span class="muted small">bulk</span>':eur(g.reduce((a,r)=>a+(r.price||0),0))}</b></div>`}
   if(!open.length) h+='<div class="small muted">Niets.</div>';
   h+='</div>';
-  // afrekening per eigenaar
-  h+=`<div class="card"><div class="row"><h2 class="grow" style="margin:0">Verkocht &amp; afrekening</h2><button class="btn small" data-act="sync" ${S.busy?'disabled':''}>${S.busy==='sync'?'<span class="spin"></span>':'Ophalen van Discogs'}</button></div>`;
+  // lang te koop
+  const stale=staleList(), noDate=records.filter(r=>r.status==='tekoop'&&r.listingId&&!r.posted).length;
+  if(stale.length||noDate){
+    h+='<div class="card"><h2>Lang te koop</h2>';
+    if(stale.length){
+      h+='<div class="small muted">Staan al 3 maanden of langer te koop (of sinds de laatste verlaging). Met 5% omlaag komen ze weer in beweging.</div>';
+      h+=stale.map(r=>`<div class="sum" style="margin-top:6px;align-items:center;gap:8px"><span class="grow" data-act="edit" data-id="${r.id}">${esc(r.artist||'?')} – ${esc(r.title||'')} <span class="muted small">${Math.floor(ageDays(r)/30)} mnd</span></span><span style="white-space:nowrap">${eur(r.price)} → <b>${eur(dropTo(r.price))}</b></span><button class="btn small" data-act="drop" data-id="${r.id}" ${S.busy?'disabled':''}>5% lager</button></div>`).join('');
+      if(stale.length>1) h+=`<button class="btn small" style="margin-top:10px;width:100%" data-act="dropall" ${S.busy?'disabled':''}>${S.busy==='drop'?'<span class="spin"></span> Bezig…':'Alle '+stale.length+' 5% lager'}</button>`;
+    }
+    if(noDate) h+=`<div class="small muted" style="margin-top:8px">Van ${noDate} plat${noDate>1?'en':''} weet de app nog niet sinds wanneer ze te koop staan. <a href="#" data-act="inventory">Datums ophalen</a></div>`;
+    h+='</div>';
+  }
+  // verkocht
+  h+=`<div class="card"><div class="row"><h2 class="grow" style="margin:0">Verkocht</h2><button class="btn small" data-act="sync" ${S.busy?'disabled':''}>${S.busy==='sync'?'<span class="spin"></span>':'Ophalen van Discogs'}</button></div>`;
   if(settings.lastSync) h+=`<div class="small muted" style="margin-top:4px">Laatst opgehaald ${new Date(settings.lastSync).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'})}</div>`;
   const soldAll=records.filter(r=>r.status==='verkocht');
-  const groups=owners().map(o=>o.code).concat(soldAll.some(r=>!owners().find(o=>o.code===r.owner))?['?']:[]);
-  for(const c of groups){
-    const g=soldAll.filter(r=>c==='?'?!owners().find(o=>o.code===r.owner):r.owner===c); if(!g.length) continue;
-    const sum=g.reduce((a,r)=>a+(r.soldPrice!=null?r.soldPrice:(r.price||0)),0);
-    const o=owners().find(o=>o.code===c);
-    const paid=g.filter(r=>r.settled).reduce((a,r)=>a+(r.soldPrice!=null?r.soldPrice:(r.price||0)),0);
-    h+=`<div class="sum" style="margin-top:6px"><span>${c==='?'?'<b>Eigenaar onbekend</b>':esc(o.name)} <span class="muted small">${g.length}×</span></span><b>${eur(sum)}</b></div>`;
-    if(o&&o.share>0){const due=(sum-paid)*o.share/100;h+=`<div class="sum small muted"><span>${o.share}% voor ${esc(o.name)}${paid?' (al afgerekend '+eur(paid*o.share/100)+')':''}</span><span>nog te betalen <b>${eur(due)}</b></span></div>`;
-      if(due>0) h+=`<div style="text-align:right"><button class="btn small" data-act="settle" data-v="${esc(c)}">Afgerekend met ${esc(o.name)}</button></div>`}
-    if(c==='?') h+='<div class="small muted">Tik deze platen aan in de lijst (filter "onbekend") en kies van wie ze zijn.</div>';
-  }
-  if(!soldAll.length) h+='<div class="small muted" style="margin-top:6px">Nog niets verkocht. Tik op "Ophalen van Discogs" om je bestellingen binnen te halen.</div>';
+  h+=`<div class="small muted" style="margin-top:6px">${soldAll.length?soldAll.length+(soldAll.length===1?' plaat':' platen')+' verkocht. Filter op "Verkocht" om ze te zien; de lijst als CSV bevat per plaat de eigenaar en de verkoopprijs.':'Nog niets verkocht. Tik op "Ophalen van Discogs" om je bestellingen binnen te halen.'}</div>`;
+  const noOwner=records.filter(r=>!owners().find(o=>o.code===r.owner)).length;
+  if(noOwner) h+=`<div class="alert warn">${noOwner} plat${noOwner>1?'en zonder':' zonder'} bekende eigenaar. <a href="#" data-act="filter" data-k="owner" data-v="?">Laat zien</a> en kies van wie ze zijn.</div>`;
   h+=`</div><div class="sum small muted" style="padding:0 4px 8px"><span>${list.length} platen in deze selectie</span><span>${eur(list.reduce((a,r)=>a+(r.price||0),0))}</span></div>`;
   h+= list.length?'<div class="card">'+list.map(rowHtml).join('')+'</div>':'<div class="card empty">Nog geen platen hier.</div>';
   $('#main').innerHTML=h;
@@ -517,14 +544,18 @@ function renderSettings(){
    +'<label class="f">Persoonlijk token</label><input id="tok" type="password" autocomplete="off" value="'+esc(settings.token)+'" placeholder="Plak hier je token">'
    +'<div class="small muted" style="margin-top:4px">Te vinden op discogs.com → Settings → Developers → Generate new token. Het token blijft alleen op dit toestel.</div>'
    +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savetok">Opslaan en testen</button><span class="small" id="tokres">'+(settings.username?'Verbonden als <b>'+esc(settings.username)+'</b>':'')+'</span></div></div>';
+  h+='<div class="card"><h2>Graden met foto\'s (Claude)</h2>'
+   +'<label class="f">Claude API-sleutel</label><input id="akey" type="password" autocomplete="off" value="'+esc(settings.claudeKey)+'" placeholder="sk-ant-…">'
+   +'<div class="small muted" style="margin-top:4px">Maak een sleutel op platform.claude.com → API keys en zet er wat tegoed op. Dit staat los van je Claude-abonnement: je betaalt per keer, ongeveer 5 tot 10 cent per plaat. De sleutel blijft alleen op dit toestel.</div>'
+   +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savekey">Opslaan en testen</button><span class="small" id="keyres">'+(settings.claudeKey?'Sleutel ingesteld':'')+'</span></div></div>';
   h+='<div class="card"><h2>Standaarden voor Drafts</h2>'
    +`<div class="row"><span class="grow">Biedingen toestaan</span><div class="seg"><button data-act="offers" data-v="1" class="${settings.allowOffers?'on':''}">Ja</button><button data-act="offers" data-v="0" class="${!settings.allowOffers?'on':''}">Nee</button></div></div>`
    +`<label class="f">Standaard eigenaar nieuwe platen</label><div class="seg">${owners().map(o=>`<button data-act="defowner" data-v="${esc(o.code)}" class="${settings.defaultOwner===o.code?'on':''}">${esc(o.code)}</button>`).join('')}</div>`
    +`<label class="f">Locatie (privé, optioneel, bv. bak 3)</label><input data-s="location" value="${esc(settings.location)}">`
    +`<label class="f">Vaste slotzin in commentaar (Engels, optioneel)</label><input data-s="closing" value="${esc(settings.closing)}" placeholder="bv. Shipped from the Netherlands.">`
    +'</div>';
-  h+='<div class="card"><h2>Eigenaren</h2><div class="small muted">Code (komt in de private comments op Discogs), naam en hun deel van de opbrengst.</div>'
-   +owners().map((o,i)=>`<div class="row" style="margin-top:8px"><input style="width:74px" data-o="${i}" data-k="code" value="${esc(o.code)}" autocapitalize="off"><input class="grow" data-o="${i}" data-k="name" value="${esc(o.name)}"><input style="width:62px" data-o="${i}" data-k="share" inputmode="numeric" value="${o.share}"><span class="small muted">%</span></div>`).join('')
+  h+='<div class="card"><h2>Eigenaren</h2><div class="small muted">Code (komt in de private comments op Discogs) en naam.</div>'
+   +owners().map((o,i)=>`<div class="row" style="margin-top:8px"><input style="width:74px" data-o="${i}" data-k="code" value="${esc(o.code)}" autocapitalize="off"><input class="grow" data-o="${i}" data-k="name" value="${esc(o.name)}"></div>`).join('')
    +'<button class="btn small" style="margin-top:8px" data-act="addowner">Eigenaar toevoegen</button></div>';
   h+='<div class="card"><h2>Bestaande Discogs-voorraad</h2><div class="small muted">Haalt je listings (Draft, te koop en verkocht) binnen, zodat ook platen die je vóór de app invoerde in het overzicht en de afrekening staan. De eigenaar komt uit de private comments.</div>'
    +`<button class="btn small" style="margin-top:10px" data-act="inventory" ${S.busy?'disabled':''}>${S.busy==='inv'?'<span class="spin"></span> Bezig…':'Voorraad ophalen'}</button></div>`;
@@ -534,6 +565,116 @@ function renderSettings(){
   $('#main').innerHTML=h;
   $('#imp').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const d=JSON.parse(await file.text());const arr=Array.isArray(d)?d:d.records;if(!Array.isArray(arr))throw new Error('Onbekend bestand');
     const ids=new Set(records.map(r=>r.id));let n=0;for(const r of arr) if(!ids.has(r.id)){records.push(r);n++}saveRecords();toast(n+' platen teruggezet');render()}catch(err){toast('Terugzetten mislukt: '+err.message)}};
+}
+
+/* ---------- graden met foto's (Claude) ---------- */
+const CLAUDE_SDK='https://esm.sh/@anthropic-ai/sdk@1.20.0';
+const CLAUDE_MODEL='claude-opus-5-5';
+let sdkP=null;
+function loadSDK(){if(!sdkP)sdkP=import(CLAUDE_SDK).catch(()=>{sdkP=null;throw new Error('De Claude-module kon niet laden. Heb je internet?')});return sdkP}
+async function claudeClient(){
+  if(!settings.claudeKey) throw new Error('Nog geen Claude-sleutel ingesteld (zie Instellingen).');
+  const m=await loadSDK();const Anthropic=m.default||m.Anthropic;
+  return {Anthropic,client:new Anthropic({apiKey:settings.claudeKey,dangerouslyAllowBrowser:true})};
+}
+function claudeErr(e){
+  const st=e&&e.status;
+  if(st===401) return 'De Claude-sleutel klopt niet.';
+  if(st===403) return 'Deze Claude-sleutel mag dit niet.';
+  if(st===429) return 'Claude is even te druk, probeer het zo nog eens.';
+  if(st===400&&/credit/i.test(e.message||'')) return 'Je Claude-tegoed is op. Vul het aan op platform.claude.com.';
+  if(st>=500) return 'Claude is even niet bereikbaar, probeer het zo nog eens.';
+  if(e&&/Connection|fetch/i.test(e.name+' '+e.message)&&!st) return 'Geen verbinding met Claude.';
+  return (e&&e.message)||'Er ging iets mis.';
+}
+const GRADE_SCHEMA={type:'object',additionalProperties:false,
+  required:['media','sleeve','notes','extra_en','uitleg','zekerheid','tip'],
+  properties:{
+    media:{type:'string',enum:MEDIA.map(m=>m[0]).filter(k=>k!=='M').concat(['onbekend'])},
+    sleeve:{type:'string',enum:SLEEVE.map(m=>m[0]).filter(k=>k!=='M').concat(['onbekend'])},
+    notes:{type:'array',items:{type:'string',enum:NOTES.map(n=>n[0])}},
+    extra_en:{type:'string'},uitleg:{type:'string'},
+    zekerheid:{type:'string',enum:['laag','middel','hoog']},tip:{type:'string'}}};
+const GRADE_SYSTEM=`You grade second-hand vinyl records for a small Dutch Discogs shop, from the seller's phone photos. Use the Goldmine grades as Discogs uses them: NM, VG+, VG, G+, G, F, P for the record. The sleeve uses the same grades, plus "Generic" for a plain company or generic sleeve, "NG" when the sleeve is not graded, and "Geen" when there is no sleeve.
+
+How to judge:
+- Photos hide defects. Hairlines and light scuffs often only show under a raking light, and photos cannot show sound. Grade what you can see. When in doubt between two grades, choose the lower one. Give NM only when the vinyl looks unplayed: no visible marks under light and no spindle marks around the centre hole.
+- Record: look at the playing surface for scratches, scuffs, hairlines, dull or worn grooves, warp, and label damage. If no photo shows a playing surface, answer "onbekend".
+- Sleeve: look for ringwear, corner and edge wear, seam splits, writing, stickers, price stickers, tears, fading or water damage. If no photo shows the sleeve, answer "onbekend". If the record sits in a plain company or generic sleeve, answer "Generic".
+- notes: pick only keys for things you can actually see. hairlines = light hairlines on the vinyl; marks = light surface marks; scuffs = scuffs on the vinyl; warp = slight warp; ringwear; corners = corner and edge wear; seam = seam split; writing = writing on cover; sticker = sticker on cover; price = price sticker; labelwr = writing on label; inner = original printed inner sleeve present; insert = insert present; hype = hype sticker present.
+- extra_en: one short English sentence for the listing about a visible defect the keys don't cover, for example "Small tear at top seam." Use an empty string if there is nothing to add. Never describe sound.
+- uitleg: in Dutch, one to three short sentences on what you saw and why these grades.
+- zekerheid: hoog, middel or laag, depending on how well the photos show the record and sleeve.
+- tip: in Dutch, one short sentence on the one extra photo that would help most (for example "Fotografeer de B-kant schuin onder een lamp."), or an empty string.`;
+
+async function shrinkPhoto(file){
+  // verkleinen tot max 1600 px: scherp genoeg voor graden, en goedkoper
+  let src,w,h;
+  try{src=await createImageBitmap(file,{imageOrientation:'from-image'});w=src.width;h=src.height}
+  catch(e){src=await new Promise((ok,bad)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>bad(new Error('Foto kon niet gelezen worden'));i.src=URL.createObjectURL(file)});w=src.naturalWidth;h=src.naturalHeight}
+  const k=Math.min(1,1600/Math.max(w,h));const c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);
+  c.getContext('2d').drawImage(src,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',0.85);
+}
+function gradeState(rec){if(!S.grade||S.grade.recId!==rec.id)S.grade={recId:rec.id,photos:[],busy:false,err:'',result:null};return S.grade}
+async function addGradePhotos(rec,files){
+  const g=gradeState(rec);g.err='';
+  for(const f of files.slice(0,6)){try{g.photos.push(await shrinkPhoto(f))}catch(e){g.err=e.message}}
+  g.photos=g.photos.slice(-6);render();
+}
+function gradeBox(rec){
+  const g=S.grade&&S.grade.recId===rec.id?S.grade:null;
+  let h='<div class="gradebox" style="margin-bottom:6px">';
+  if(g&&g.photos.length) h+='<div class="gal small" style="margin-top:0">'+g.photos.map(p=>`<img src="${p}" alt="" style="height:72px">`).join('')+'</div>';
+  h+=`<div class="row" style="flex-wrap:wrap"><label class="btn small">${g&&g.photos.length?'Nog een foto':'Graden met foto\'s'}<input type="file" id="gfile" accept="image/*" multiple style="display:none"></label>`;
+  if(g&&g.photos.length) h+=`<button class="btn small primary" data-act="grade" ${g.busy?'disabled':''}>${g.busy?'<span class="spin"></span> Claude kijkt…':'Laat Claude graden ('+g.photos.length+')'}</button><button class="btn small" data-act="gradeclear" ${g.busy?'disabled':''}>Wissen</button>`;
+  h+='</div>';
+  if(!g||!g.photos.length) h+=`<div class="small muted" style="margin-top:4px">${settings.claudeKey?'Voorkant, achterkant, label en de plaat schuin onder een lamp.':'Vul eerst een Claude-sleutel in bij Instellingen.'}</div>`;
+  if(g&&g.busy) h+='<div class="small muted" style="margin-top:4px">Dit duurt meestal 20 tot 60 seconden.</div>';
+  if(g&&g.err) h+=`<div class="alert bad">${esc(g.err)}</div>`;
+  if(g&&g.result){const r=g.result;
+    const nl=NOTES.filter(n=>r.notes.includes(n[0])).map(n=>n[1]);
+    h+=`<div class="alert ok"><b>Plaat ${esc(r.media)} · hoes ${esc(r.sleeve)}</b> <span class="muted">(zekerheid ${esc(r.zekerheid)})</span><br>${esc(r.uitleg)}`
+     +(nl.length?`<br><span class="muted">Opmerkingen:</span> ${esc(nl.join(', '))}`:'')
+     +(r.extra_en?`<br><span class="muted">Extra:</span> ${esc(r.extra_en)}`:'')
+     +(r.tip?`<br><span class="muted">Tip:</span> ${esc(r.tip)}`:'')
+     +`<div style="margin-top:8px"><button class="btn small primary" data-act="gradeapply">Overnemen</button></div></div>`;
+  }
+  return h+'</div>';
+}
+async function runGrade(rec){
+  const g=gradeState(rec); if(g.busy||!g.photos.length) return;
+  g.busy=true;g.err='';g.result=null;render();
+  try{
+    const {client}=await claudeClient();
+    const what=[rec.artist&&rec.title?rec.artist+' – '+rec.title:'',rec.format,rec.country,rec.year].filter(Boolean).join(', ');
+    const res=await client.beta.messages.create({
+      model:CLAUDE_MODEL,max_tokens:16000,
+      betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+      output_config:{effort:'medium',format:{type:'json_schema',schema:GRADE_SCHEMA}},
+      system:GRADE_SYSTEM,
+      messages:[{role:'user',content:[
+        ...g.photos.map(p=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:p.split(',')[1]}})),
+        {type:'text',text:`${g.photos.length} foto's van deze plaat${what?': '+what:''}. Geef je beoordeling.`}]}]
+    });
+    if(res.stop_reason==='refusal') throw new Error('Claude wilde deze foto\'s niet beoordelen.');
+    if(res.stop_reason==='max_tokens') throw new Error('Het antwoord van Claude was onvolledig. Probeer het nog eens.');
+    const txt=res.content.filter(b=>b.type==='text').map(b=>b.text).join('');
+    let r;try{r=JSON.parse(txt)}catch(e){throw new Error('Het antwoord van Claude was onleesbaar. Probeer het nog eens.')}
+    r.notes=(r.notes||[]).filter(k=>NOTES.some(n=>n[0]===k));
+    g.result=r;
+  }catch(e){g.err=claudeErr(e)}
+  g.busy=false;if(S.editId===rec.id)render();
+}
+function applyGrade(rec){
+  const g=S.grade; if(!g||g.recId!==rec.id||!g.result) return;
+  const r=g.result;
+  if(r.media&&r.media!=='onbekend') rec.media=r.media;
+  if(r.sleeve&&r.sleeve!=='onbekend') rec.sleeve=r.sleeve;
+  rec.notes=[...new Set((rec.notes||[]).concat(r.notes||[]))];
+  if(r.extra_en&&!rec.extra) rec.extra=r.extra_en;
+  rec.graded='visual';rec.photoGraded=true;
+  S.grade=null;
 }
 
 /* ---------- export ---------- */
@@ -600,6 +741,7 @@ async function doDraft(rec){
     // controleren dat hij echt Draft is
     try{
       const l=await api('/marketplace/listings/'+id+'?curr_abbr=EUR');
+      if(l.posted) rec.posted=l.posted;
       if(l.status!=='Draft'){
         await api('/marketplace/listings/'+id,{method:'POST',body:Object.assign({},body,{status:'Draft'})});
         toast('Let op: status was '+l.status+', teruggezet naar Draft');
@@ -608,16 +750,42 @@ async function doDraft(rec){
   }catch(e){toast(e.message)}
   S.busy=false;$('#modal').innerHTML='';render();
 }
+async function pushListing(rec){
+  const l=await api('/marketplace/listings/'+rec.listingId+'?curr_abbr=EUR');
+  if(l.posted&&!rec.posted) rec.posted=l.posted;
+  if(l.status==='Sold'){rec.status='verkocht';saveRecords();throw new Error('Deze plaat is al verkocht op Discogs')}
+  // status blijft zoals hij op Discogs staat: de app zet nooit iets live
+  await api('/marketplace/listings/'+rec.listingId,{method:'POST',body:listingBody(rec,l.status==='For Sale'?'For Sale':'Draft')});
+  rec.dirty=false;rec.status=l.status==='For Sale'?'tekoop':'draft';saveRecords();
+}
 async function updateListing(rec){
   if(S.busy) return; S.busy='upd'; render();
-  try{
-    const l=await api('/marketplace/listings/'+rec.listingId+'?curr_abbr=EUR');
-    if(l.status==='Sold'){rec.status='verkocht';saveRecords();throw new Error('Deze plaat is al verkocht op Discogs')}
-    // status blijft zoals hij op Discogs staat: de app zet nooit iets live
-    await api('/marketplace/listings/'+rec.listingId,{method:'POST',body:listingBody(rec,l.status==='For Sale'?'For Sale':'Draft')});
-    rec.dirty=false;rec.status=l.status==='For Sale'?'tekoop':'draft';saveRecords();toast('Bijgewerkt op Discogs');
-  }catch(e){toast(e.message)}
+  try{await pushListing(rec);toast('Bijgewerkt op Discogs')}catch(e){toast(e.message)}
   S.busy=false;render();
+}
+// prijs 5% omlaag op Discogs; bij een fout blijft alles zoals het was
+async function dropPrices(list){
+  if(S.busy) return; S.busy='drop'; render();
+  let ok=0,err='';
+  for(const rec of list){
+    const old={price:rec.price,lastDrop:rec.lastDrop,dirty:rec.dirty};
+    try{
+      // alleen de prijs aanpassen; de rest neemt de app over zoals hij nu op Discogs staat
+      const l=await api('/marketplace/listings/'+rec.listingId+'?curr_abbr=EUR');
+      if(l.status==='Sold'){rec.status='verkocht';throw new Error('al verkocht')}
+      if(l.status!=='For Sale') throw new Error('staat niet meer te koop op Discogs');
+      const cur=l.price&&l.price.value!=null?l.price.value:rec.price, np=dropTo(cur);
+      const body={release_id:(l.release&&l.release.id)||rec.releaseId,condition:l.condition,sleeve_condition:l.sleeve_condition,price:np,comments:l.comments||'',allow_offers:!!l.allow_offers,status:'For Sale',external_id:l.external_id||rec.owner};
+      if(l.location) body.location=l.location;
+      if(typeof l.weight==='number') body.weight=l.weight;
+      if(typeof l.format_quantity==='number') body.format_quantity=l.format_quantity;
+      await api('/marketplace/listings/'+rec.listingId,{method:'POST',body});
+      rec.price=np;rec.lastDrop=new Date().toISOString();if(l.posted&&!rec.posted)rec.posted=l.posted;ok++;
+    }catch(e){Object.assign(rec,old);err=e.message;if(/te veel verzoeken/.test(err))break}
+    saveRecords();
+    if(list.length>1) await new Promise(r=>setTimeout(r,1200));
+  }
+  S.busy=false;toast(ok+' prijs'+(ok===1?'':'zen')+' verlaagd'+(err?'. Fout: '+err:''));render();
 }
 
 /* ---------- sync met Discogs ---------- */
@@ -629,7 +797,7 @@ function recFromListing(l){
   const m=desc.match(/^(.*?) - (.*)$/);
   return newRec({source:'discogs',listingId:String(l.id),releaseId:rel.id||null,artist:rel.artist||(m?m[1]:desc),title:rel.title||(m?m[2]:''),catno:rel.catalog_number||'',year:rel.year||null,format:rel.format||'',
     thumb:rel.thumbnail||rel.images&&rel.images[0]&&rel.images[0].uri150||null,media:CONDR[l.condition]||null,sleeve:CONDR[l.sleeve_condition]||null,price:l.price?l.price.value:null,
-    comment:l.comments||'',commentManual:true,dest:'discogs',owner:(l.external_id||'').trim().toLowerCase()||'?',status:STATUSR[l.status]||'tekoop',graded:/visually graded/i.test(l.comments||'')?'visual':'played'});
+    comment:l.comments||'',commentManual:true,dest:'discogs',posted:l.posted||null,owner:(l.external_id||'').trim().toLowerCase()||'?',status:STATUSR[l.status]||'tekoop',graded:/visually graded/i.test(l.comments||'')?'visual':'played'});
 }
 async function ensureUser(){if(!settings.username){const me=await api('/oauth/identity');settings.username=me.username;saveSettings()}return settings.username}
 async function importInventory(){
@@ -642,7 +810,9 @@ async function importInventory(){
       for(const l of d.listings||[]){
         const ex=records.find(r=>r.listingId===String(l.id));
         if(ex){const st=STATUSR[l.status];if(st&&ex.status!==st&&ex.status!=='verkocht'){ex.status=st;updated++}
-          if((ex.owner==='?'||!ex.owner)&&l.external_id){ex.owner=l.external_id.trim().toLowerCase();updated++}}
+          if((ex.owner==='?'||!ex.owner)&&l.external_id){ex.owner=l.external_id.trim().toLowerCase();updated++}
+          if(l.posted&&!ex.posted) ex.posted=l.posted;
+          if(!ex.dirty&&ex.status!=='verkocht'&&l.price&&l.price.value!=null&&ex.price!==l.price.value){ex.price=l.price.value;updated++}}
         else{records.push(recFromListing(l));added++}
       }
       if(!d.pagination||page>=d.pagination.pages) break;
@@ -653,13 +823,22 @@ async function importInventory(){
 }
 async function syncSales(){
   if(S.busy) return; S.busy='sync'; render();
-  let n=0,newRecs=0;
+  let n=0,newRecs=0,undone=0;
   try{
     const since=settings.lastSync?new Date(new Date(settings.lastSync)-14*864e5).toISOString():null;
     for(let page=1;page<=10;page++){
       const d=await api('/marketplace/orders?per_page=50&page='+page+'&sort=last_activity&sort_order=desc'+(since?'&created_after='+encodeURIComponent(since):''));
       for(const o of d.orders||[]){
-        if(/Cancelled/i.test(o.status||'')) continue;
+        if(/Cancelled/i.test(o.status||'')){
+          // geannuleerd nadat de app hem al op verkocht had gezet: terugzetten
+          for(const it of o.items||[]){
+            const rec=records.find(r=>r.listingId===String(it.id)&&r.status==='verkocht'&&String(r.orderId)===String(o.id));
+            if(!rec) continue;
+            let st='tekoop'; try{const l=await api('/marketplace/listings/'+rec.listingId+'?curr_abbr=EUR');st=STATUSR[l.status]||'tekoop'}catch(e){}
+            if(st!=='verkocht'){rec.status=st;rec.soldPrice=null;rec.soldDate=null;rec.orderId=null;undone++}
+          }
+          continue;
+        }
         for(const it of o.items||[]){
           const lid=String(it.id);
           let rec=records.find(r=>r.listingId===lid);
@@ -674,7 +853,7 @@ async function syncSales(){
       if(!d.pagination||page>=d.pagination.pages) break;
     }
     settings.lastSync=new Date().toISOString();saveSettings();saveRecords();
-    toast(n?n+' verkochte platen bijgewerkt'+(newRecs?' ('+newRecs+' nieuw in de lijst)':''):'Geen nieuwe verkopen');
+    toast((n?n+' verkochte platen bijgewerkt'+(newRecs?' ('+newRecs+' nieuw in de lijst)':''):'Geen nieuwe verkopen')+(undone?', '+undone+' geannuleerd en teruggezet':''));
   }catch(e){toast(e.message)}
   S.busy=false;render();
 }
@@ -720,7 +899,7 @@ document.addEventListener('click',async e=>{
   if(el.dataset.tab&&!el.dataset.act){if(S.editId)dropIfEmpty(S.editId);S.tab=el.dataset.tab;S.editId=null;render();window.scrollTo(0,0);return}
   e.preventDefault();
   const a=el.dataset.act,v=el.dataset.v,rec=S.editId&&getRec(S.editId);
-  const touch=()=>{if(rec){rec.updated=new Date().toISOString();if(!rec.commentManual)rec.comment=buildComment(rec);if(rec.listingId&&['media','sleeve','note','sound','graded','useprop','qprice','owner','regen','idea'].includes(a))rec.dirty=true;saveRecords()}render()};
+  const touch=()=>{if(rec){rec.updated=new Date().toISOString();if(!rec.commentManual)rec.comment=buildComment(rec);if(rec.listingId&&['media','sleeve','note','sound','graded','useprop','qprice','owner','regen','idea','gradeapply'].includes(a))rec.dirty=true;saveRecords()}render()};
   const toggle=(arr,x)=>arr.includes(x)?arr.filter(y=>y!==x):arr.concat(x);
   switch(a){
     case 'tab':if(S.editId)dropIfEmpty(S.editId);S.tab=el.dataset.tab;S.editId=null;render();break;
@@ -732,7 +911,18 @@ document.addEventListener('click',async e=>{
     case 'peek':if(el.dataset.id)peek(el.dataset.id);break;
     case 'zoom':{const lb=document.createElement('div');lb.className='lightbox';lb.innerHTML=`<img src="${esc(el.dataset.src)}" alt=""><button class="x" data-act="unzoom">Sluiten</button>`;document.body.appendChild(lb);break}
     case 'unzoom':{const lb=document.querySelector('.lightbox');lb&&lb.remove();break}
-    case 'edit':S.editId=el.dataset.id;render();window.scrollTo(0,0);break;
+    case 'edit':if(S.editId&&S.editId!==el.dataset.id)dropIfEmpty(S.editId);S.editId=el.dataset.id;render();window.scrollTo(0,0);break;
+    case 'drop':{const r=getRec(el.dataset.id);if(r)dropPrices([r]);break}
+    case 'dropall':if(el.dataset.sure)dropPrices(staleList());else{el.dataset.sure='1';el.textContent='Tik nog eens: '+staleList().length+' platen 5% lager op Discogs'}break;
+    case 'grade':runGrade(rec);break;
+    case 'gradeclear':S.grade=null;render();break;
+    case 'gradeapply':applyGrade(rec);touch();break;
+    case 'savekey':{
+      settings.claudeKey=$('#akey').value.trim();saveSettings();
+      const out=$('#keyres');out.innerHTML='<span class="spin"></span>';
+      try{const {client}=await claudeClient();await client.models.list({limit:1});out.innerHTML='Werkt'}
+      catch(err){out.innerHTML='<span style="color:var(--bad)">'+esc(claudeErr(err))+'</span>'}
+      break}
     case 'back':dropIfEmpty(S.editId);S.editId=null;render();break;
     case 'reload':rec.loadErr='';rec.loading=true;render();try{await loadRelease(rec)}catch(err){rec.loadErr=err.message}rec.loading=false;touch();break;
     case 'media':rec.media=v;touch();break;
@@ -744,7 +934,6 @@ document.addEventListener('click',async e=>{
     case 'sync':syncSales();break;
     case 'inventory':importInventory();break;
     case 'print':printList();break;
-    case 'settle':{const c=v;records.forEach(r=>{if(r.status==='verkocht'&&r.owner===c)r.settled=true});saveRecords();toast('Gemarkeerd als afgerekend');render();break}
     case 'addowner':settings.owners=owners().concat([{code:'',name:'',share:0}]);saveSettings();render();break;
     case 'sleeve':rec.sleeve=v;touch();break;
     case 'graded':rec.graded=v;touch();break;
@@ -782,6 +971,7 @@ document.addEventListener('input',e=>{
   const f=el.dataset.f; if(!f||!S.editId) return;
   const rec=getRec(S.editId);
   if(f==='price'||f==='soldPrice') rec[f]=parseNum(el.value);
+  else if(/^hist/.test(f)){rec.hist=Object.assign({},rec.hist);rec.hist[f.slice(4).toLowerCase()]=parseNum(el.value)}
   else rec[f]=el.value;
   if(f==='comment'){rec.commentManual=true;const cc=$('#cc');if(cc)cc.textContent='('+el.value.length+' tekens)'}
   else if(!rec.commentManual){rec.comment=buildComment(rec);const c=$('#comment');if(c)c.value=rec.comment}
@@ -789,7 +979,7 @@ document.addEventListener('input',e=>{
   rec.updated=new Date().toISOString();saveRecords();
 });
 // prijs/naam wijzigen beïnvloedt advies: hertekenen bij verlaten veld
-document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.o!=null){render();return}const f=e.target.dataset&&e.target.dataset.f;if(S.editId&&['price','artist','title','sticker','comment'].includes(f))render()});
+document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.o!=null){render();return}const f=e.target.dataset&&e.target.dataset.f;if(S.editId&&['price','artist','title','sticker','comment','histLow','histMed','histHigh'].includes(f))render()});
 
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(!settings.token) S.tab='settings';
