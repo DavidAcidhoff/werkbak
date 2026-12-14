@@ -281,6 +281,13 @@ function adviseDest(rec){
   if(manyWants(rec)) return ['beurs','Onder €5 maar gewild'];
   return ['plato','Onder ~€5 zonder duidelijke vraag'];
 }
+// prijs en bestemming vult de app zelf in zolang jij ze niet zelf aanpast
+function autoFill(rec){
+  if(!rec||rec.status!=='nieuw'||rec.listingId) return;
+  const p=proposal(rec);
+  if(p!=null&&(rec.price==null||rec.autoPrice)){rec.price=p;rec.autoPrice=true}
+  if(!rec.quick&&rec.price!=null){const [adv]=adviseDest(rec);if(adv&&(!rec.dest||rec.autoDest)){rec.dest=adv;rec.autoDest=true}}
+}
 function needsListen(rec){const p=rec.price!=null?rec.price:proposal(rec);return p!=null&&p>=15&&rec.graded!=='played'}
 function buildComment(rec){
   const parts=[];
@@ -338,7 +345,7 @@ function renderAdd(){
   if(settings.beurs) h+='<div class="small" style="margin:-2px 0 10px"><span class="tag draft">Beursmodus aan</span> <a href="#" data-act="beursmode" data-v="0">uitzetten</a></div>';
   h+='<div class="card"><div class="seg" id="mode">'+[['catno','Catalogusnr.'],['barcode','Barcode'],['q','Artiest / titel']].map(([v,l])=>`<button data-act="mode" data-v="${v}" class="${s.mode===v?'on':''}">${l}</button>`).join('')+'</div>'
    +`<form id="sf" class="row" style="margin-top:10px"><input class="grow" id="sq" value="${esc(s.q)}" placeholder="${s.mode==='catno'?'bv. SHVL 804':s.mode==='barcode'?'cijfers onder de streepjescode':'artiest en/of titel'}" autocomplete="off" autocapitalize="off" ${s.mode==='barcode'?'inputmode="numeric"':''}><button class="btn primary" type="submit">Zoek</button></form>`
-   +`<div class="row" style="margin-top:10px;flex-wrap:wrap">${S.photo&&S.photo.photos.length?'':'<label class="btn small primary">Foto\'s maken<input type="file" class="pfile" accept="image/*" multiple style="display:none"></label>'}<button class="btn small" data-act="scan">Scan barcode</button><button class="btn small" data-act="manual">Zonder Discogs</button></div>`
+   +`<div class="row" style="margin-top:10px;flex-wrap:wrap">${S.photo&&S.photo.photos.length||!settings.claudeKey?'':'<label class="btn small primary">Foto\'s maken<input type="file" class="pfile" accept="image/*" multiple style="display:none"></label>'}<button class="btn small" data-act="scan">Scan barcode</button><button class="btn small" data-act="manual">Zonder Discogs</button></div>`
    +photoSearchBox()+'</div>';
   if(s.loading) h+='<div class="card"><span class="spin"></span> Zoeken…</div>';
   else if(s.err) h+='<div class="alert bad">'+esc(s.err)+'</div>';
@@ -393,6 +400,7 @@ async function pick(id){
   S.editId=rec.id;render();window.scrollTo(0,0);
   try{await loadRelease(rec)}catch(e){rec.loadErr=e.message}
   rec.loading=false;
+  if(!auto) autoFill(rec);
   if(!rec.commentManual) rec.comment=buildComment(rec);
   saveRecords(); if(S.editId===rec.id) render();
   if(auto) await autoFinish(rec);
@@ -448,7 +456,7 @@ function renderEditor(){
   }
   h+=`<label class="f">Vraagprijs</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="price" inputmode="decimal" value="${rec.price!=null?String(rec.price).replace('.',','):''}" placeholder="${prop!=null?String(prop).replace('.',','):'0,00'}">`
    +(prop!=null?`<button class="btn small" data-act="useprop">Voorstel ${eur(prop)}</button>`:'')+'</div>';
-  if(prop!=null) h+=`<div class="small muted" style="margin-top:4px">${proposalWhy(rec)}</div>`;
+  if(prop!=null) h+=`<div class="small muted" style="margin-top:4px">${rec.autoPrice&&rec.price===prop?'Automatisch ingevuld. ':''}${proposalWhy(rec)}</div>`;
   if(needsListen(rec)) h+='<div class="alert warn"><b>Eerst luisteren.</b> Deze plaat zit rond €15 of meer. Speel hem af en zet de beoordeling op "Beluisterd".</div>';
   h+='</div>';
 
@@ -561,12 +569,12 @@ function renderSettings(){
    +'<label class="f">Persoonlijk token</label><input id="tok" type="password" autocomplete="off" value="'+esc(settings.token)+'" placeholder="Plak hier je token">'
    +'<div class="small muted" style="margin-top:4px">Te vinden op discogs.com → Settings → Developers → Generate new token. Het token blijft alleen op dit toestel.</div>'
    +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savetok">Opslaan en testen</button><span class="small" id="tokres">'+(settings.username?'Verbonden als <b>'+esc(settings.username)+'</b>':'')+'</span></div></div>';
-  h+='<div class="card"><h2>Graden met foto\'s (Claude)</h2>'
+  h+=(settings.claudeKey?'<div class="card"><h2>Graden met foto\'s (Claude)</h2>':'<div class="card"><details><summary>Graden en zoeken met foto\'s via Claude (optioneel, kost geld per plaat)</summary>')
    +'<label class="f">Claude API-sleutel</label><input id="akey" type="password" autocomplete="off" value="'+esc(settings.claudeKey)+'" placeholder="sk-ant-…">'
    +'<div class="small muted" style="margin-top:4px">Maak een sleutel op platform.claude.com → API keys en zet er wat tegoed op. Dit staat los van je Claude-abonnement: je betaalt per keer. De sleutel blijft alleen op dit toestel.</div>'
    +'<label class="f">Model (kosten per plaat, helemaal automatisch)</label><div class="seg">'+CLAUDE_MODELS.map(([id,n,c])=>`<button data-act="cmodel" data-v="${id}" class="${claudeModel()===id?'on':''}">${n} <span class="small muted">${c}</span></button>`).join('')+'</div>'
    +'<div class="small muted" style="margin-top:4px">Haiku is het goedkoopst maar leest kleine tekst en lichte gebreken minder goed. Opus kijkt het scherpst.</div>'
-   +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savekey">Opslaan en testen</button><span class="small" id="keyres">'+(settings.claudeKey?'Sleutel ingesteld':'')+'</span></div></div>';
+   +'<div class="row" style="margin-top:10px"><button class="btn primary" data-act="savekey">Opslaan en testen</button><span class="small" id="keyres">'+(settings.claudeKey?'Sleutel ingesteld':'')+'</span></div>'+(settings.claudeKey?'':'</details>')+'</div>';
   h+=`<div class="card"><h2>Invoeren</h2><div class="row"><div class="grow"><b>Beursmodus</b><div class="small muted">Alleen staat, prijs en eigenaar. Snel een stapel beursplaten prijzen.</div></div><div class="seg"><button data-act="beursmode" data-v="1" class="${settings.beurs?'on':''}">Aan</button><button data-act="beursmode" data-v="0" class="${!settings.beurs?'on':''}">Uit</button></div></div></div>`;
   h+='<div class="card"><h2>Standaarden voor Drafts</h2>'
    +`<div class="row"><span class="grow">Biedingen toestaan</span><div class="seg"><button data-act="offers" data-v="1" class="${settings.allowOffers?'on':''}">Ja</button><button data-act="offers" data-v="0" class="${!settings.allowOffers?'on':''}">Nee</button></div></div>`
@@ -646,6 +654,7 @@ async function addGradePhotos(rec,files){
   g.photos=g.photos.slice(-6);render();
 }
 function gradeBox(rec){
+  if(!settings.claudeKey) return '';
   const g=S.grade&&S.grade.recId===rec.id?S.grade:null;
   let h='<div class="gradebox" style="margin-bottom:6px">';
   if(g&&g.photos.length) h+='<div class="gal small" style="margin-top:0">'+g.photos.map(p=>`<img src="${p}" alt="" style="height:72px">`).join('')+'</div>';
@@ -1180,7 +1189,7 @@ document.addEventListener('click',async e=>{
   if(el.dataset.tab&&!el.dataset.act){if(S.editId)dropIfEmpty(S.editId);S.tab=el.dataset.tab;S.editId=null;render();window.scrollTo(0,0);return}
   e.preventDefault();
   const a=el.dataset.act,v=el.dataset.v,rec=S.editId&&getRec(S.editId);
-  const touch=()=>{if(rec){rec.updated=new Date().toISOString();if(!rec.commentManual)rec.comment=buildComment(rec);if(rec.listingId&&['media','sleeve','note','sound','graded','useprop','qprice','owner','regen','idea','gradeapply'].includes(a))rec.dirty=true;saveRecords()}render()};
+  const touch=()=>{if(rec){rec.updated=new Date().toISOString();autoFill(rec);if(!rec.commentManual)rec.comment=buildComment(rec);if(rec.listingId&&['media','sleeve','note','sound','graded','useprop','qprice','owner','regen','idea','gradeapply'].includes(a))rec.dirty=true;saveRecords()}render()};
   const toggle=(arr,x)=>arr.includes(x)?arr.filter(y=>y!==x):arr.concat(x);
   switch(a){
     case 'tab':if(S.editId)dropIfEmpty(S.editId);S.tab=el.dataset.tab;S.editId=null;render();break;
@@ -1214,7 +1223,7 @@ document.addEventListener('click',async e=>{
     case 'back':dropIfEmpty(S.editId);S.editId=null;S.search.auto=false;render();break;
     case 'reload':rec.loadErr='';rec.loading=true;render();try{await loadRelease(rec)}catch(err){rec.loadErr=err.message}rec.loading=false;touch();break;
     case 'media':rec.media=v;touch();break;
-    case 'qprice':rec.price=Number(v);touch();break;
+    case 'qprice':rec.price=Number(v);rec.autoPrice=false;touch();break;
     case 'beursmode':settings.beurs=v==='1';saveSettings();render();break;
     case 'unquick':rec.quick=false;touch();window.scrollTo(0,0);break;
     case 'nextquick':dropIfEmpty(S.editId);S.editId=null;S.search.results=null;S.search.q='';S.search.read=null;S.photo=null;render();window.scrollTo(0,0);setTimeout(()=>{const q=$('#sq');q&&q.focus()},50);break;
@@ -1228,8 +1237,8 @@ document.addEventListener('click',async e=>{
     case 'sound':rec.sound=toggle(rec.sound||[],v);touch();break;
     case 'note':rec.notes=toggle(rec.notes||[],v);touch();break;
     case 'single':rec.isSingle=v==='1';touch();break;
-    case 'useprop':rec.price=proposal(rec);touch();break;
-    case 'dest':rec.dest=v;touch();break;
+    case 'useprop':rec.price=proposal(rec);rec.autoPrice=true;touch();break;
+    case 'dest':rec.dest=v;rec.autoDest=false;touch();break;
     case 'owner':rec.owner=v;touch();break;
     case 'idea':rec.sticker=v;touch();break;
     case 'regen':rec.commentManual=false;touch();break;
@@ -1258,7 +1267,7 @@ document.addEventListener('input',e=>{
     o[k]=k==='share'?(parseNum(el.value)||0):k==='code'?el.value.trim().toLowerCase():el.value;settings.owners=os;saveSettings();return}
   const f=el.dataset.f; if(!f||!S.editId) return;
   const rec=getRec(S.editId);
-  if(f==='price'||f==='soldPrice') rec[f]=parseNum(el.value);
+  if(f==='price'||f==='soldPrice'){rec[f]=parseNum(el.value);if(f==='price')rec.autoPrice=false}
   else if(/^hist/.test(f)){rec.hist=Object.assign({},rec.hist);rec.hist[f.slice(4).toLowerCase()]=parseNum(el.value)}
   else rec[f]=el.value;
   if(f==='comment'){rec.commentManual=true;const cc=$('#cc');if(cc)cc.textContent='('+el.value.length+' tekens)'}
@@ -1267,7 +1276,7 @@ document.addEventListener('input',e=>{
   rec.updated=new Date().toISOString();saveRecords();
 });
 // prijs/naam wijzigen beïnvloedt advies: hertekenen bij verlaten veld
-document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.o!=null){render();return}const f=e.target.dataset&&e.target.dataset.f;if(S.editId&&['price','artist','title','sticker','comment','histLow','histMed','histHigh'].includes(f))render()});
+document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.o!=null){render();return}const f=e.target.dataset&&e.target.dataset.f;if(S.editId&&['price','artist','title','sticker','comment','histLow','histMed','histHigh'].includes(f)){const r=getRec(S.editId);if(r&&/^hist/.test(f)){autoFill(r);if(!r.commentManual)r.comment=buildComment(r);saveRecords()}render()}});
 
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(!settings.token) S.tab='settings';
