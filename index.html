@@ -112,6 +112,7 @@ a{color:var(--accent)}
 <script>
 'use strict';
 /* ---------- constanten ---------- */
+const APP_VERSION = '14 dec 2026, 14:05';
 const API = 'https://api.discogs.com';
 const MEDIA = [['M','Mint (M)'],['NM','Near Mint (NM or M-)'],['VG+','Very Good Plus (VG+)'],['VG','Very Good (VG)'],['G+','Good Plus (G+)'],['G','Good (G)'],['F','Fair (F)'],['P','Poor (P)']];
 const SLEEVE = MEDIA.concat([['Generic','Generic'],['NG','Not Graded'],['Geen','No Cover']]);
@@ -587,6 +588,7 @@ function renderSettings(){
    +'<button class="btn small" style="margin-top:8px" data-act="addowner">Eigenaar toevoegen</button></div>';
   h+='<div class="card"><h2>Bestaande Discogs-voorraad</h2><div class="small muted">Haalt je listings (Draft, te koop en verkocht) binnen, zodat ook platen die je vóór de app invoerde in het overzicht en de afrekening staan. De eigenaar komt uit de private comments.</div>'
    +`<button class="btn small" style="margin-top:10px" data-act="inventory" ${S.busy?'disabled':''}>${S.busy==='inv'?'<span class="spin"></span> Bezig…':'Voorraad ophalen'}</button></div>`;
+  h+='<div class="small muted" style="text-align:center;margin:-4px 0 12px">Versie '+APP_VERSION+'</div>';
   h+='<div class="card"><h2>Gegevens</h2><div class="small muted">Je platen staan alleen op dit toestel. Maak af en toe een back-up.</div>'
    +'<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn small" data-act="backup">Back-up (JSON)</button><button class="btn small" data-act="csv">Lijst als CSV</button><label class="btn small">Back-up terugzetten<input type="file" id="imp" accept="application/json,.json" style="display:none"></label></div>'
    +`<div class="small muted" style="margin-top:8px">${records.length} platen opgeslagen. ${settings.lastBackup?'Laatste back-up: '+new Date(settings.lastBackup).toLocaleDateString('nl-NL')+'.':'Nog geen back-up gemaakt.'}</div></div>`;
@@ -1278,7 +1280,14 @@ document.addEventListener('input',e=>{
 // prijs/naam wijzigen beïnvloedt advies: hertekenen bij verlaten veld
 document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.o!=null){render();return}const f=e.target.dataset&&e.target.dataset.f;if(S.editId&&['price','artist','title','sticker','comment','histLow','histMed','histHigh'].includes(f)){const r=getRec(S.editId);if(r&&/^hist/.test(f)){autoFill(r);if(!r.commentManual)r.comment=buildComment(r);saveRecords()}render()}});
 
-if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+// nieuwe versie: meteen ophalen als je de app opent of terugkomt, en dan herladen
+if('serviceWorker' in navigator && location.protocol==='https:'){
+  const hadCtrl=!!navigator.serviceWorker.controller;let reloaded=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadCtrl&&!reloaded&&!S.busy){reloaded=true;location.reload()}});
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{})});
+  }).catch(()=>{});
+}
 if(!settings.token) S.tab='settings';
 render();
 </script>
