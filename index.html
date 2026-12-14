@@ -378,7 +378,7 @@ function renderEditor(){
   h+=`<div class="card"><div class="row" style="align-items:flex-start">${rec.thumb?`<img class="thumb" src="${esc(rec.thumb)}" alt="">`:'<div class="thumb"></div>'}<div class="grow">`;
   if(rec.releaseId){
     h+=`<div style="font-weight:700">${esc(rec.artist)} – ${esc(rec.title)}</div><div class="small muted">${esc([rec.label,rec.catno].filter(Boolean).join(' · '))}</div><div class="small muted">${esc([rec.country,rec.year,rec.format].filter(Boolean).join(' · '))}</div>`;
-    h+=`<div class="small" style="margin-top:4px">${rec.uri?`<a href="${esc(rec.uri)}" target="_blank" rel="noopener">Op Discogs</a> · `:''}<a href="https://www.discogs.com/sell/history/${rec.releaseId}" target="_blank" rel="noopener">Verkoopgeschiedenis</a></div>`;
+    h+=`<div class="small" style="margin-top:4px"><a href="${esc(rec.uri||('https://www.discogs.com/release/'+rec.releaseId))}" target="_blank" rel="noopener">Op Discogs</a> · <a href="https://www.discogs.com/sell/release/${rec.releaseId}" target="_blank" rel="noopener">Te koop &amp; verkoopgeschiedenis</a></div>`;
   } else {
     h+=`<input data-f="artist" placeholder="Artiest" value="${esc(rec.artist)}"><input data-f="title" placeholder="Titel" value="${esc(rec.title)}" style="margin-top:6px"><div class="seg" style="margin-top:8px"><button data-act="single" data-v="0" class="${!rec.isSingle?'on':''}">Lp</button><button data-act="single" data-v="1" class="${rec.isSingle?'on':''}">Single</button></div>`;
   }
@@ -404,12 +404,12 @@ function renderEditor(){
   if(rec.releaseId){
     h+=`<div class="stats">
       <div class="stat"><b>${sug!=null?eur(sug):'–'}</b><span>Discogs-advies ${rec.media?esc(rec.media):'(kies staat)'}</span></div>
-      <div class="stat"><b>${eur(rec.lowest)}</b><span>Laagste te koop${rec.numForSale!=null?' ('+rec.numForSale+')':''}</span></div>
+      <a class="stat" style="color:inherit;text-decoration:none" href="https://www.discogs.com/sell/release/${rec.releaseId}" target="_blank" rel="noopener"><b>${eur(rec.lowest)}</b><span>Laagste te koop${rec.numForSale!=null?' ('+rec.numForSale+')':''} ›</span></a>
       <div class="stat"><b>${rec.want!=null?rec.want:'–'}</b><span>Wants</span></div>
       <div class="stat"><b>${rec.have!=null?rec.have:'–'}</b><span>Haves</span></div></div>`;
     if(rec.suggErr) h+=`<div class="small muted" style="margin-top:6px">Geen prijsadvies: ${esc(rec.suggErr)}</div>`;
     if(rec.blocked) h+='<div class="alert bad">Deze release mag niet verkocht worden op Discogs.</div>';
-    h+=`<div class="small muted" style="margin-top:8px">Het advies ligt vaak boven wat echt verkocht wordt. Check bij twijfel de <a href="https://www.discogs.com/sell/history/${rec.releaseId}" target="_blank" rel="noopener">verkoopgeschiedenis</a>.</div>`;
+    h+=`<div class="small muted" style="margin-top:8px">Het advies ligt vaak boven wat echt verkocht wordt. Check bij twijfel de <a href="https://www.discogs.com/sell/release/${rec.releaseId}" target="_blank" rel="noopener">verkooppagina</a> van deze release (daar via "View sales history details" naar de verkoopgeschiedenis).</div>`;
   }
   h+=`<label class="f">Vraagprijs</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="price" inputmode="decimal" value="${rec.price!=null?String(rec.price).replace('.',','):''}" placeholder="${prop!=null?String(prop).replace('.',','):'0,00'}">`
    +(prop!=null?`<button class="btn small" data-act="useprop">Voorstel ${eur(prop)}</button>`:'')+'</div>';
