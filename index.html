@@ -112,7 +112,7 @@ a{color:var(--accent)}
 <script>
 'use strict';
 /* ---------- constanten ---------- */
-const APP_VERSION = '14 dec 2026, 14:10';
+const APP_VERSION = '15 dec 2026, 12:10';
 const API = 'https://api.discogs.com';
 const MEDIA = [['M','Mint (M)'],['NM','Near Mint (NM or M-)'],['VG+','Very Good Plus (VG+)'],['VG','Very Good (VG)'],['G+','Good Plus (G+)'],['G','Good (G)'],['F','Fair (F)'],['P','Poor (P)']];
 const SLEEVE = MEDIA.concat([['Generic','Generic'],['NG','Not Graded'],['Geen','No Cover']]);
@@ -155,7 +155,7 @@ let records = LS.get('records',[]);
 function saveSettings(){LS.set('settings',settings)}
 function saveRecords(){LS.set('records',records)}
 // een plaat die alleen bekeken is (niets ingevuld) telt niet als ingevoerd
-const isEmptyRec=r=>r&&r.status==='nieuw'&&!r.listingId&&!r.media&&!r.sleeve&&r.price==null&&!r.soldPrice;
+const isEmptyRec=r=>r&&r.status==='nieuw'&&!r.parked&&!r.listingId&&!r.media&&!r.sleeve&&r.price==null&&!r.soldPrice;
 function dropIfEmpty(id){const r=records.find(x=>x.id===id);if(isEmptyRec(r)){records=records.filter(x=>x!==r);saveRecords()}}
 if(records.some(isEmptyRec)){records=records.filter(r=>!isEmptyRec(r));saveRecords()}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
@@ -361,7 +361,9 @@ function renderAdd(){
       <div class="m">${esc([r.country,r.year,(r.format||[]).join(', ')].filter(Boolean).join(' · '))}</div>
       ${r.community?`<div class="m">${r.community.want} wants · ${r.community.have} haves</div>`:''}${(n=>n?`<div class="m"><span class="tag sold">al ${n}× in je lijst</span></div>`:'')(records.filter(x=>x.releaseId===r.id&&x.status!=='verkocht').length)}</div><button class="btn small" data-act="pick" data-id="${r.id}">Kies</button></div>`).join('')+'</div>';
   }
-  const recent=records.slice(-3).reverse();
+  const parked=records.filter(r=>r.parked&&r.status==='nieuw');
+  if(parked.length && !s.results) h+='<div class="card"><h2>Later verder ('+parked.length+')</h2>'+parked.slice().reverse().map(rowHtml).join('')+'</div>';
+  const recent=records.filter(r=>!r.parked).slice(-3).reverse();
   if(recent.length && !s.results) h+='<div class="card"><h2>Laatst ingevoerd</h2>'+recent.map(rowHtml).join('')+'</div>';
   $('#main').innerHTML=h;
   $('#sf').onsubmit=e=>{e.preventDefault();S.search.q=$('#sq').value.trim();S.search.read=null;S.search.doubt=null;S.search.auto=false;doSearch()};
@@ -424,6 +426,9 @@ function renderEditor(){
   h+='</div></div>';
   if(rec.loading) h+='<div class="small" style="margin-top:8px"><span class="spin"></span> Gegevens en prijzen ophalen…</div>';
   if(rec.loadErr) h+=`<div class="alert bad">${esc(rec.loadErr)} <button class="btn small" data-act="reload">Opnieuw</button></div>`;
+  if(rec.status==='nieuw'&&!rec.listingId) h+=rec.parked
+    ?`<div class="alert warn"><b>Bewaard voor later</b>${rec.parkNote?' ('+esc(rec.parkNote)+')':''}. Zodra je de staat kiest, haalt de app hem van de lijst. <a href="#" data-act="unpark">Nu al van de lijst halen</a></div>`
+    :`<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn small" data-act="park" data-v="eerst poetsen">Later verder: eerst poetsen</button><button class="btn small" data-act="park" data-v="">Later verder</button></div>`;
   if(rec.images&&rec.images.length) h+=galleryHtml(rec.images,'small');
   if(rec.identifiers&&rec.identifiers.length) h+=`<details style="margin-top:8px"><summary>Matrix / barcodes (${rec.identifiers.length})</summary><div class="idents">${rec.identifiers.map(esc).join('<br>')}</div></details>`;
   h+='</div>';
@@ -515,7 +520,7 @@ function rowHtml(r){
   return `<div class="res" data-act="edit" data-id="${r.id}">${r.thumb?`<img src="${esc(r.thumb)}" alt="" loading="lazy">`:'<div class="thumb"></div>'}
   <div class="grow"><div class="t">${esc(r.artist||'?')} – ${esc(r.title||'')}</div>
   <div class="m">${esc([r.media&&r.sleeve?r.media+'/'+r.sleeve:r.media,r.catno].filter(Boolean).join(' · '))}</div>
-  <div class="m" style="margin-top:3px">${r.dest&&DEST.find(d=>d[0]===r.dest)?`<span class="badge ${r.dest}">${esc(DEST.find(d=>d[0]===r.dest)[1])}</span> `:''}<span class="tag" title="${esc(ownerName(r.owner))}">${esc(r.owner||'?')}</span> ${r.status!=='nieuw'?`<span class="tag ${r.status==='draft'||r.status==='tekoop'?'draft':'sold'}">${esc(STATUS[r.status]||r.status)}</span>`:''}${r.dirty?' <span class="tag sold">niet bijgewerkt</span>':''}</div></div>
+  <div class="m" style="margin-top:3px">${r.dest&&DEST.find(d=>d[0]===r.dest)?`<span class="badge ${r.dest}">${esc(DEST.find(d=>d[0]===r.dest)[1])}</span> `:''}<span class="tag" title="${esc(ownerName(r.owner))}">${esc(r.owner||'?')}</span> ${r.status!=='nieuw'?`<span class="tag ${r.status==='draft'||r.status==='tekoop'?'draft':'sold'}">${esc(STATUS[r.status]||r.status)}</span>`:''}${r.dirty?' <span class="tag sold">niet bijgewerkt</span>':''}${r.parked&&r.status==='nieuw'?` <span class="tag sold">later verder${r.parkNote?': '+esc(r.parkNote):''}</span>`:''}</div></div>
   <div style="font-weight:700;white-space:nowrap">${eur(price)}</div></div>`;
 }
 function filtered(){
@@ -1219,7 +1224,9 @@ document.addEventListener('click',async e=>{
       break}
     case 'back':dropIfEmpty(S.editId);S.editId=null;S.search.auto=false;render();break;
     case 'reload':rec.loadErr='';rec.loading=true;render();try{await loadRelease(rec)}catch(err){rec.loadErr=err.message}rec.loading=false;touch();break;
-    case 'media':rec.media=v;touch();break;
+    case 'media':rec.media=v;rec.parked=false;touch();break;
+    case 'park':rec.parked=true;rec.parkNote=v||'';rec.parkedAt=new Date().toISOString();saveRecords();S.editId=null;S.tab='add';S.search.results=null;S.search.q='';S.search.read=null;render();window.scrollTo(0,0);toast('Bewaard. Je vindt hem onder "Later verder".');break;
+    case 'unpark':rec.parked=false;saveRecords();render();break;
     case 'qprice':rec.price=Number(v);rec.autoPrice=false;touch();break;
     case 'beursmode':settings.beurs=v==='1';saveSettings();render();break;
     case 'unquick':rec.quick=false;touch();window.scrollTo(0,0);break;
