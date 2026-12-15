@@ -1,5 +1,5 @@
 // Werkbak service worker: app-schil offline beschikbaar, Discogs altijd live.
-const CACHE = 'werkbak-v17';
+const CACHE = 'werkbak-v18';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 // 'reload' en 'no-cache': nooit een oude kopie uit de browsercache van de telefoon halen
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });

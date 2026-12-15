@@ -112,7 +112,7 @@ a{color:var(--accent)}
 <script>
 'use strict';
 /* ---------- constanten ---------- */
-const APP_VERSION = '15 dec 2026, 12:10';
+const APP_VERSION = '15 dec 2026, 12:25';
 const API = 'https://api.discogs.com';
 const MEDIA = [['M','Mint (M)'],['NM','Near Mint (NM or M-)'],['VG+','Very Good Plus (VG+)'],['VG','Very Good (VG)'],['G+','Good Plus (G+)'],['G','Good (G)'],['F','Fair (F)'],['P','Poor (P)']];
 const SLEEVE = MEDIA.concat([['Generic','Generic'],['NG','Not Graded'],['Geen','No Cover']]);
@@ -480,22 +480,25 @@ function renderEditor(){
    +`<div class="row small" style="margin-top:4px"><span class="grow muted">${rec.commentManual?'Zelf aangepast.':'Wordt automatisch bijgewerkt.'}</span>${rec.commentManual?'<button class="btn small" data-act="regen">Opnieuw opbouwen</button>':''}</div>`
    +`<div class="small muted" style="margin-top:6px">Private comments op Discogs: <b>${esc(rec.owner)}</b></div></div>`;
 
-  // discogs actie
-  h+='<div class="card"><h2>Status</h2>';
-  h+=`<div class="seg">${Object.entries(STATUS).map(([k,l])=>`<button data-act="status" data-v="${k}" class="${rec.status===k?'on':''}">${l}</button>`).join('')}</div>`;
+  // discogs: alleen knoppen die echt iets op Discogs doen
+  h+='<div class="card"><h2>Discogs</h2>';
   if(rec.listingId){
-    h+=`<div class="alert ok">Staat op Discogs (listing ${esc(rec.listingId)}${rec.status==='tekoop'?', te koop':rec.status==='draft'?', Draft':''}). <a href="https://www.discogs.com/sell/manage_edit?item_id=${esc(rec.listingId)}" target="_blank" rel="noopener">Openen op Discogs</a>.${rec.status==='draft'?' Wacht op jouw akkoord om te koop te zetten.':''}</div>`;
-    if(rec.status==='draft') h+=`<button class="btn primary" style="width:100%;margin-top:4px" data-act="live" ${S.busy?'disabled':''}>Zet te koop op Discogs</button>`;
-    if(rec.status!=='verkocht'&&rec.releaseId) h+=`<button class="btn" style="width:100%;margin-top:4px" data-act="updraft" ${S.busy?'disabled':''}>${rec.dirty?'Wijzigingen bijwerken op Discogs':'Bijwerken op Discogs'}</button>${rec.dirty?'<div class="small muted" style="margin-top:4px">Je hebt prijs, staat of tekst aangepast sinds Discogs het laatst is bijgewerkt.</div>':''}`;
+    const st=rec.status==='tekoop'?'staat <b>te koop</b> op Discogs':rec.status==='draft'?'staat als <b>Draft</b> op Discogs (kopers zien hem nog niet)':rec.status==='verkocht'?'is <b>verkocht</b>':'staat op Discogs';
+    h+=`<div class="alert ok" style="margin-top:0">Deze plaat ${st}. <a href="https://www.discogs.com/sell/manage_edit?item_id=${esc(rec.listingId)}" target="_blank" rel="noopener">Openen op Discogs</a></div>`;
+    if(rec.status==='draft') h+=`<button class="btn primary" style="width:100%" data-act="live" ${S.busy?'disabled':''}>${S.busy==='live'?'<span class="spin"></span> Bezig…':'Zet te koop op Discogs'}</button>`;
+    if(rec.status!=='verkocht'&&rec.releaseId) h+=`<button class="btn" style="width:100%;margin-top:8px" data-act="updraft" ${S.busy?'disabled':''}>${S.busy==='upd'?'<span class="spin"></span> Bezig…':'Wijzigingen naar Discogs sturen'}</button><div class="small muted" style="margin-top:4px">${rec.dirty?'Je hebt prijs, staat of tekst aangepast. Die staan nog niet op Discogs.':'Alles wat hier staat, staat ook op Discogs.'}</div>`;
+  } else {
+    const canDraft=rec.releaseId&&(rec.dest==='discogs'||rec.dest==='apart');
+    if(canDraft){
+      const missing=[!rec.media&&'staat plaat',!rec.sleeve&&'staat hoes',rec.price==null&&'prijs'].filter(Boolean);
+      h+=`<button class="btn primary" style="width:100%" data-act="draft" ${missing.length||S.busy?'disabled':''}>${S.busy==='draft'?'<span class="spin"></span> Bezig…':'Zet als Draft op Discogs'}</button>`;
+      h+=`<div class="small muted" style="margin-top:4px">${missing.length?'Nog nodig: '+missing.join(', ')+'.':'Kopers zien een Draft nog niet. Daarna kies je "Zet te koop".'}</div>`;
+    } else h+=`<div class="small muted">${rec.releaseId?(rec.dest?'Bestemming '+esc(DEST.find(d=>d[0]===rec.dest)[1])+': deze plaat gaat niet naar Discogs.':'Kies bestemming Discogs om hem als Draft op Discogs te zetten.'):'Zonder Discogs-release kan hij niet op Discogs.'}</div>`;
+    h+=`<div class="row" style="margin-top:12px"><span class="grow small">Verkocht op een beurs of ergens anders?</span><button class="btn small" data-act="soldtoggle">${rec.status==='verkocht'?'Toch niet verkocht':'Markeer als verkocht'}</button></div>`;
   }
   if(rec.status==='verkocht') h+=`<label class="f">Verkocht voor</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="soldPrice" inputmode="decimal" value="${rec.soldPrice!=null?String(rec.soldPrice).replace('.',','):''}" placeholder="${rec.price!=null?String(rec.price).replace('.',','):''}"></div>`;
-  const canDraft=rec.releaseId&&!rec.listingId&&(rec.dest==='discogs'||rec.dest==='apart');
-  if(canDraft){
-    const missing=[!rec.media&&'staat plaat',!rec.sleeve&&'staat hoes',rec.price==null&&'prijs'].filter(Boolean);
-    h+=`<button class="btn primary" style="width:100%;margin-top:12px" data-act="draft" ${missing.length||S.busy?'disabled':''}>Zet als Draft op Discogs</button>`;
-    if(missing.length) h+=`<div class="small muted" style="margin-top:4px">Nog nodig: ${missing.join(', ')}.</div>`;
-  }
-  h+=`<div class="row" style="margin-top:12px"><button class="btn grow" data-act="back">Klaar</button><button class="btn danger" data-act="del">Verwijderen</button></div></div>`;
+  h+='</div>';
+  h+=`<div class="row" style="margin-bottom:12px"><button class="btn primary grow" data-act="done">Klaar, opslaan</button><button class="btn danger" data-act="del">Verwijderen</button></div>`;
   $('#main').innerHTML=h;
   const gf=$('#gfile'); if(gf) gf.onchange=e=>addGradePhotos(rec,[...e.target.files]);
 }
@@ -898,17 +901,19 @@ function confirmLive(rec){
    <div class="row" style="margin-top:12px"><button class="btn grow" data-act="closemodal">Annuleren</button><button class="btn primary grow" data-act="dolive">Ja, zet te koop</button></div></div></div>`;
 }
 async function goLive(rec){
-  if(S.busy||!rec.listingId) return; S.busy='live';
+  if(S.busy||!rec.listingId) return; S.busy='live';$('#modal').innerHTML='';render();
   const btn=document.querySelector('[data-act=dolive]'); if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span>'}
   try{
     const l=await api('/marketplace/listings/'+rec.listingId+'?curr_abbr=EUR');
     if(l.status==='Sold'){rec.status='verkocht';throw new Error('Deze plaat is al verkocht op Discogs')}
     if(l.status!=='For Sale'){
       await api('/marketplace/listings/'+rec.listingId,{method:'POST',body:listingBody(rec,'For Sale')});
-      const c=await api('/marketplace/listings/'+rec.listingId+'?curr_abbr=EUR');
-      if(c.status!=='For Sale') throw new Error('Discogs zette hem op "'+c.status+'" in plaats van te koop.');
+      // Discogs heeft soms even nodig: een paar keer controleren
+      let c=null;
+      for(let i=0;i<4;i++){await new Promise(r=>setTimeout(r,i?2000:800));c=await api('/marketplace/listings/'+rec.listingId+'?curr_abbr=EUR');if(c.status==='For Sale')break}
+      if(c.status!=='For Sale') throw new Error('Discogs heeft hem niet te koop gezet (status: '+c.status+'). Open hem op Discogs om te zien waarom.');
     }
-    rec.status='tekoop';rec.dirty=false;rec.posted=new Date().toISOString();toast('Staat te koop');
+    rec.status='tekoop';rec.dirty=false;rec.posted=new Date().toISOString();toast('Staat nu te koop op Discogs');
   }catch(e){toast(e.message)}
   saveRecords();S.busy=false;$('#modal').innerHTML='';render();
 }
@@ -1222,7 +1227,10 @@ document.addEventListener('click',async e=>{
       try{const {client}=await claudeClient();await client.models.list({limit:1});out.innerHTML='Werkt'}
       catch(err){out.innerHTML='<span style="color:var(--bad)">'+esc(claudeErr(err))+'</span>'}
       break}
-    case 'back':dropIfEmpty(S.editId);S.editId=null;S.search.auto=false;render();break;
+    case 'back':{const r0=getRec(S.editId);if(isEmptyRec(r0))toast('Niet bewaard: er was nog niets ingevuld. Gebruik "Later verder" om hem te bewaren.');dropIfEmpty(S.editId);S.editId=null;S.search.auto=false;render();break}
+    case 'done':{if(isEmptyRec(rec)){rec.parked=true;rec.parkNote='';rec.parkedAt=new Date().toISOString();toast('Bewaard onder "Later verder"')}else toast('Opgeslagen');
+      rec.updated=new Date().toISOString();saveRecords();S.editId=null;S.search.auto=false;S.tab='add';S.search.results=null;S.search.q='';S.search.read=null;render();window.scrollTo(0,0);break}
+    case 'soldtoggle':if(rec.status==='verkocht'){rec.status='nieuw';rec.soldPrice=null;rec.soldDate=null}else{rec.status='verkocht';rec.soldPrice=rec.price;rec.soldDate=new Date().toISOString();rec.parked=false}touch();break;
     case 'reload':rec.loadErr='';rec.loading=true;render();try{await loadRelease(rec)}catch(err){rec.loadErr=err.message}rec.loading=false;touch();break;
     case 'media':rec.media=v;rec.parked=false;touch();break;
     case 'park':rec.parked=true;rec.parkNote=v||'';rec.parkedAt=new Date().toISOString();saveRecords();S.editId=null;S.tab='add';S.search.results=null;S.search.q='';S.search.read=null;render();window.scrollTo(0,0);toast('Bewaard. Je vindt hem onder "Later verder".');break;
