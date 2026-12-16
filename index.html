@@ -96,6 +96,12 @@ a{color:var(--accent)}
 .lightbox img{max-width:100vw;max-height:100vh;object-fit:contain}
 .lightbox .x{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;background:rgba(255,255,255,.9);color:#000;border:0;border-radius:999px;padding:8px 14px;font-weight:700}
 .res .btn{flex:none}
+/* vaste balk onderaan in de plaat-editor, boven de tabs */
+.actbar{position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));z-index:6;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -4px 12px rgba(0,0,0,.08)}
+.actbar .in{max-width:640px;margin:0 auto;padding:8px 16px;display:flex;align-items:center;gap:10px}
+.actbar .info{flex:1;min-width:0;font-size:13px;line-height:1.3}
+.actbar .info b{font-size:18px}
+body.has-actbar{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 @keyframes s{to{transform:rotate(360deg)}}
 </style>
 </head>
@@ -112,26 +118,29 @@ a{color:var(--accent)}
 <script>
 'use strict';
 /* ---------- constanten ---------- */
-const APP_VERSION = '15 dec 2026, 12:25';
+const APP_VERSION = '16 dec 2026, 13:00';
 const API = 'https://api.discogs.com';
 const MEDIA = [['M','Mint (M)'],['NM','Near Mint (NM or M-)'],['VG+','Very Good Plus (VG+)'],['VG','Very Good (VG)'],['G+','Good Plus (G+)'],['G','Good (G)'],['F','Fair (F)'],['P','Poor (P)']];
 const SLEEVE = MEDIA.concat([['Generic','Generic'],['NG','Not Graded'],['Geen','No Cover']]);
 const COND = Object.fromEntries(SLEEVE);
+// [sleutel, label in de app, Engelse tekst, groep]; de groep bepaalt de volgorde in het commentaar
 const NOTES = [
-  ['hairlines','Haarlijntjes','Light hairlines.'],
-  ['marks','Lichte krasjes','Light surface marks.'],
-  ['scuffs','Scuffs','Some scuffs on the vinyl.'],
-  ['warp','Licht krom','Slight warp, does not affect play.'],
-  ['ringwear','Ringwear','Ringwear on cover.'],
-  ['corners','Hoek-/randslijtage','Corner and edge wear.'],
-  ['seam','Naad open','Seam split on cover.'],
-  ['writing','Schrift op hoes','Writing on cover.'],
-  ['sticker','Sticker op hoes','Sticker on cover.'],
-  ['price','Prijssticker','Price sticker on cover.'],
-  ['labelwr','Schrift op label','Writing on label.'],
-  ['inner','Orig. binnenhoes','Original inner sleeve included.'],
-  ['insert','Insert erbij','Insert included.'],
-  ['hype','Hype sticker','Hype sticker present.'],
+  ['hairlines','Haarlijntjes','Light hairlines.','vinyl'],
+  ['marks','Lichte krasjes','Light surface marks.','vinyl'],
+  ['scuffs','Scuffs','Some scuffs on the vinyl.','vinyl'],
+  ['warp','Licht krom','Slight warp, does not affect play.','vinyl'],
+  ['labelwr','Schrift op label','Writing on label.','vinyl'],
+  ['ringwear','Ringwear','Ringwear.','sleeve'],
+  ['corners','Hoek-/randslijtage','Corner and edge wear.','sleeve'],
+  ['spine','Rug gescheurd','Split along the spine.','sleeve'],
+  ['seam','Naad open','Seam split.','sleeve'],
+  ['writing','Schrift/stift op hoes','Writing on cover.','sleeve'],
+  ['sticker','Sticker op hoes','Sticker on cover.','sleeve'],
+  ['price','Prijssticker','Price sticker on cover.','sleeve'],
+  ['inner','Orig. binnenhoes','original inner sleeve','incl'],
+  ['insert','Insert erbij','insert','incl'],
+  ['poster','Poster erbij','poster','incl'],
+  ['hype','Hype sticker','hype sticker','incl'],
 ];
 const SOUND = [
   ['great','Speelt prima','Plays great.'],
@@ -155,7 +164,7 @@ let records = LS.get('records',[]);
 function saveSettings(){LS.set('settings',settings)}
 function saveRecords(){LS.set('records',records)}
 // een plaat die alleen bekeken is (niets ingevuld) telt niet als ingevoerd
-const isEmptyRec=r=>r&&r.status==='nieuw'&&!r.parked&&!r.listingId&&!r.media&&!r.sleeve&&r.price==null&&!r.soldPrice;
+const isEmptyRec=r=>r&&r.status==='nieuw'&&!r.parked&&!r.listingId&&!r.media&&!r.sleeve&&r.price==null&&!r.soldPrice&&!r.photoCount;
 function dropIfEmpty(id){const r=records.find(x=>x.id===id);if(isEmptyRec(r)){records=records.filter(x=>x!==r);saveRecords()}}
 if(records.some(isEmptyRec)){records=records.filter(r=>!isEmptyRec(r));saveRecords()}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
@@ -167,6 +176,7 @@ const S = {tab:'add', editId:null, busy:false, grade:null, search:{mode:settings
 const $ = s=>document.querySelector(s);
 const esc = s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur = v=>v==null||v===''||isNaN(v)?'–':'€ '+Number(v).toFixed(2).replace('.',',');
+const num2 = v=>Number(v).toFixed(2).replace('.',',');
 const round50 = v=>Math.max(1,Math.round(v*2)/2);
 const uid = ()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const parseNum = s=>{if(s==null)return null;const n=parseFloat(String(s).replace(',','.'));return isNaN(n)?null:n};
@@ -199,6 +209,8 @@ function getRelease(id){if(!relCache[id])relCache[id]=api('/releases/'+id+'?curr
 const relImages=r=>(r.images||[]).map(i=>({full:i.uri||i.resource_url,small:i.uri150||i.uri,type:i.type})).filter(i=>i.full);
 function galleryHtml(imgs,cls){if(!imgs||!imgs.length)return '<div class="small muted" style="margin-top:8px">Geen foto\'s op Discogs.</div>';
   return `<div class="gal ${cls||''}">`+imgs.map(i=>`<img src="${esc(cls==='small'?i.small:i.full)}" data-act="zoom" data-src="${esc(i.full)}" loading="lazy" alt="">`).join('')+'</div>'}
+function tracklistHtml(tl){if(!tl||!tl.length)return '';
+  return '<div class="idents" style="color:var(--ink)">'+tl.map(t=>`${t.position?'<b>'+esc(t.position)+'</b> ':''}${esc(t.title)}${t.duration?' <span class="muted">'+esc(t.duration)+'</span>':''}`).join('<br>')+'</div>'}
 async function peek(id){
   const list=S.search.results||[];const idx=list.findIndex(x=>String(x.id)===String(id));const sr=list[idx]||{};
   const nav=`<div class="row" style="margin-bottom:8px"><button class="btn small" data-act="peek" data-id="${list[idx-1]?list[idx-1].id:''}" ${idx>0?'':'disabled'}>‹ Vorige</button><span class="grow small muted" style="text-align:center">${idx+1} van ${list.length}</span><button class="btn small" data-act="peek" data-id="${list[idx+1]?list[idx+1].id:''}" ${idx<list.length-1?'':'disabled'}>Volgende ›</button></div>`;
@@ -213,9 +225,10 @@ async function peek(id){
     h+=`<div class="small muted">${esc([r.country,r.released||r.year].filter(Boolean).join(' · '))}</div>`;
     h+=`<div class="small muted">${esc((r.formats||[]).map(f=>[f.qty>1?f.qty+'×':'',f.name,(f.descriptions||[]).join(', '),f.text||''].join(' ').trim()).join(' + '))}</div>`;
     if(r.community) h+=`<div class="small muted">${r.community.want} wants · ${r.community.have} haves</div>`;
+    if(r.tracklist&&r.tracklist.length) h+=`<div style="margin-top:10px"><div class="small" style="font-weight:700">Tracklist (vergelijk met je label)</div>${tracklistHtml(r.tracklist.map(t=>({position:t.position,title:t.title,duration:t.duration})))}</div>`;
     if(ids.length) h+=`<div style="margin-top:10px"><div class="small" style="font-weight:700">Matrix / runout en codes</div><div class="idents">${ids.map(i=>esc((i.type||'')+(i.description?' ('+i.description+')':'')+': '+i.value)).join('<br>')}</div></div>`;
     else h+='<div class="small muted" style="margin-top:10px">Geen matrix/runout-codes op Discogs.</div>';
-    if(r.notes) h+=`<details style="margin-top:8px"><summary>Notities op Discogs</summary><div class="small" style="white-space:pre-wrap">${esc(r.notes.slice(0,1500))}</div></details>`;
+    if(r.notes) h+=`<details style="margin-top:8px" open><summary>Notities op Discogs</summary><div class="small" style="white-space:pre-wrap">${esc(r.notes.slice(0,1500))}</div></details>`;
     if(r.uri) h+=`<div class="small" style="margin-top:8px"><a href="${esc(r.uri)}" target="_blank" rel="noopener">Openen op Discogs</a></div>`;
     $('#modal').innerHTML=shell(h);
   }catch(e){$('#modal').innerHTML=shell('<div class="alert bad">'+esc(e.message)+'</div>')}
@@ -239,6 +252,9 @@ async function loadRelease(rec){
     rec.images = relImages(r); rec.uri = r.uri; rec.want = r.community&&r.community.want; rec.have = r.community&&r.community.have;
     if(!rec.thumb && r.images && r.images[0]) rec.thumb = r.images[0].uri150;
     rec.genres = (r.genres||[]).concat(r.styles||[]);
+    rec.tracklist = (r.tracklist||[]).filter(t=>t.type_!=='heading'||t.title).map(t=>({position:t.position||'',title:t.title||'',duration:t.duration||''}));
+    rec.relNotes = (r.notes||'').slice(0,1500);
+    rec.formatText = (r.formats||[]).map(f=>f.text||'').filter(Boolean).join(', ');
   } else throw rel.reason;
   if(stats.status==='fulfilled'){const s=stats.value;rec.lowest = s.lowest_price?s.lowest_price.value:null;rec.numForSale=s.num_for_sale;rec.blocked=!!s.blocked_from_sale}
   rec.suggestions = null; rec.suggErr = '';
@@ -257,6 +273,20 @@ function proposalParts(rec){
   if(med!=null&&rec.media){const cf=COND_FACTOR[rec.media]||1;return {base:'med',from:med,val:round50(med*cf*sf),cf,sf}}
   const s=suggestionFor(rec);if(s==null)return null;
   return {base:'sugg',from:s,val:round50(s*0.85*sf),sf};
+}
+// haalt laag/mediaan/hoog uit gekopieerde Discogs-tekst; zonder labels: uit alle bedragen in de tekst
+function parseHist(txt){
+  // 1.250,00 / 1,250.00 / 14,00 / 14.00: het laatste scheidingsteken met 1-2 cijfers erachter is de komma
+  const num=x=>{let t=String(x).replace(/\s/g,'').replace(/[.,]$/,'');const m=t.match(/[.,](\d{1,2})$/);const dec=m?m[1]:'';if(m)t=t.slice(0,-m[0].length);t=t.replace(/[.,]/g,'');return parseNum(t+(dec?'.'+dec:''))};
+  const amt='[€$£]?\\s*([0-9][0-9.,]*)';
+  const pick=re=>{const m=txt.match(new RegExp(re+'\\s*:?\\s*'+amt,'i'));return m?num(m[1]):null};
+  let low=pick('(?:lowest|low|laagste|laag|niedrigster|niedrig)'),med=pick('(?:median|mediaan|gemiddeld)'),high=pick('(?:highest|high|hoogste|hoog|höchster|hoch)');
+  if(low==null&&med==null&&high==null){
+    const all=[...txt.matchAll(/[€$£]\s*([0-9][0-9.,]*)|([0-9][0-9.,]*)\s*€/g)].map(m=>num(m[1]||m[2])).filter(v=>v!=null&&v>0).sort((a,b)=>a-b);
+    if(!all.length) return null;
+    const mid=all.length>>1;low=all[0];high=all[all.length-1];med=all.length%2?all[mid]:(all[mid-1]+all[mid])/2;
+  }
+  return {low,med,high};
 }
 function proposal(rec){const p=proposalParts(rec);return p?p.val:null}
 const fx=v=>'×'+String(Math.round(v*100)/100).replace('.',',');
@@ -289,23 +319,41 @@ function autoFill(rec){
   if(p!=null&&(rec.price==null||rec.autoPrice)){rec.price=p;rec.autoPrice=true}
   if(!rec.quick&&rec.price!=null){const [adv]=adviseDest(rec);if(adv&&(!rec.dest||rec.autoDest)){rec.dest=adv;rec.autoDest=true}}
 }
-function needsListen(rec){const p=rec.price!=null?rec.price:proposal(rec);return p!=null&&p>=15&&rec.graded!=='played'}
+// waarde van alleen het vinyl (zonder hoeskorting): luisteren gaat om de plaat, niet om de hoes
+function vinylValue(rec){
+  const med=rec.hist&&rec.hist.med;
+  if(med!=null&&rec.media) return med*(COND_FACTOR[rec.media]||1);
+  const s=suggestionFor(rec); if(s!=null) return s*0.85;
+  return rec.price!=null?rec.price:null;
+}
+function needsListen(rec){if(rec.graded==='played')return false;const v=vinylValue(rec),p=rec.price!=null?rec.price:proposal(rec);return (v!=null&&v>=15)||(p!=null&&p>=15)}
 function buildComment(rec){
-  const parts=[];
+  // volgorde: verkoopargument, vinyl, hoe beoordeeld, hoes (+ extra opmerking), wat erbij zit
+  const parts=[], has=k=>(rec.notes||[]).includes(k), grp=g=>NOTES.filter(n=>n[3]===g&&has(n[0]));
   if(rec.sticker) parts.push(rec.sticker.replace(/\.?$/,'.'));
-  for(const [k,,en] of NOTES) if((rec.notes||[]).includes(k)) parts.push(en);
+  grp('vinyl').forEach(n=>parts.push(n[2]));
   if(rec.graded==='played'){
     const snd=SOUND.filter(s=>(rec.sound||[]).includes(s[0])).map(s=>s[2]);
     parts.push(snd.length?'Play graded. '+snd.join(' '):'Play graded.');
   } else parts.push('Visually graded.');
-  if(rec.extra) parts.push(rec.extra.trim().replace(/\.?$/,'.'));
+  const sl=grp('sleeve').map(n=>n[2]);
+  if(rec.extra) sl.push(rec.extra.trim().replace(/\.?$/,'.'));
+  if(sl.length) parts.push('Sleeve: '+sl[0].charAt(0).toLowerCase()+sl[0].slice(1)+(sl.length>1?' '+sl.slice(1).join(' '):''));
+  const inc=grp('incl').map(n=>n[2]);
+  if(inc.length) parts.push('Includes '+(inc.length>1?inc.slice(0,-1).join(', ')+' and '+inc[inc.length-1]:inc[0])+'.');
   if(settings.closing) parts.push(settings.closing.trim());
   return parts.join(' ');
 }
 function stickerIdeas(rec){
   const ideas=[];
-  if(rec.country && !/Netherlands|Europe|Unknown/i.test(rec.country)) ideas.push(rec.country+' pressing');
-  if(rec.year && rec.year<1980) ideas.push('Original '+rec.year+' pressing');
+  // land + jaar ("Dutch 1978 pressing"); "Original" zeggen we niet: of dit de eerste persing is, weet de app niet
+  const adj=rec.country==='Netherlands'?'Dutch':countrySticker(rec);
+  if(adj&&rec.year&&rec.year<1990) ideas.push(adj+' '+rec.year+' pressing');
+  else if(adj) ideas.push(adj+' pressing');
+  else if(rec.year&&rec.year<1980) ideas.push(rec.year+' pressing');
+  const tl=(rec.tracklist||[]).map(t=>(t.position||'')+' '+(t.title||'')).join(' | ');
+  if(/parallel|locked groove|mystery track|hidden track/i.test(tl+' '+(rec.relNotes||'')+' '+(rec.format||''))) ideas.push(/parallel/i.test(tl+' '+(rec.relNotes||'')+' '+(rec.format||''))?'Hidden parallel-groove track':'Hidden track');
+  if((rec.notes||[]).includes('poster')) ideas.push('With poster');
   if(/Promo/i.test(rec.format||'')) ideas.push('Promo copy');
   if(/Gatefold/i.test(rec.format||'')) ideas.push('Gatefold sleeve');
   if((rec.notes||[]).includes('insert')) ideas.push('With insert');
@@ -316,12 +364,13 @@ function stickerIdeas(rec){
 function getRec(id){return records.find(r=>r.id===id)}
 function newRec(base){
   return Object.assign({id:uid(),created:new Date().toISOString(),releaseId:null,artist:'',title:'',label:'',catno:'',country:'',year:null,format:'',isSingle:false,
-    media:null,sleeve:null,graded:'visual',notes:[],sound:[],extra:'',sticker:'',price:null,dest:null,owner:settings.defaultOwner,status:'nieuw',
+    media:null,sleeve:null,graded:'visual',notes:[],sound:[],extra:'',sticker:'',price:null,dest:null,owner:sessionOwner(),status:'nieuw',
     comment:'',commentManual:false,listingId:null,soldPrice:null,soldDate:null},base||{});
 }
 
 /* ---------- render ---------- */
 function render(){
+  document.body.classList.toggle('has-actbar',!!(S.editId&&getRec(S.editId)&&!getRec(S.editId).quick));
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab&&!S.editId));
   if(S.editId) return renderEditor();
   if(S.tab==='add') return renderAdd();
@@ -342,6 +391,7 @@ function renderAdd(){
   const s=S.search;
   let h='';
   h+=banners();
+  h+=sessionOwnerCard();
   if(!settings.token) h+='<div class="alert warn">Vul eerst je Discogs-token in bij <a href="#" data-act="tab" data-tab="settings">Instellingen</a>.</div>';
   if(settings.beurs) h+='<div class="small" style="margin:-2px 0 10px"><span class="tag draft">Beursmodus aan</span> <a href="#" data-act="beursmode" data-v="0">uitzetten</a></div>';
   h+='<div class="card"><div class="seg" id="mode">'+[['catno','Catalogusnr.'],['barcode','Barcode'],['q','Artiest / titel']].map(([v,l])=>`<button data-act="mode" data-v="${v}" class="${s.mode===v?'on':''}">${l}</button>`).join('')+'</div>'
@@ -409,6 +459,15 @@ async function pick(id){
   if(auto) await autoFinish(rec);
 }
 
+// eigenaar van de platen die je nu invoert: geldt tot het einde van de dag, daarna vraagt de app opnieuw
+const today=()=>new Date().toLocaleDateString('nl-NL');
+function sessionOwner(){const s=settings.sessionOwner;return s&&s.day===today()&&owners().some(o=>o.code===s.code)?s.code:null}
+function sessionOwnerCard(){
+  const cur=sessionOwner();
+  return `<div class="card" style="${cur?'':'border:2px solid var(--warn)'}"><h2>Van wie zijn de platen die je nu invoert?</h2><div class="seg">`+owners().map(o=>`<button data-act="sessowner" data-v="${esc(o.code)}" class="${cur===o.code?'on':''}">${esc(o.code)} · ${esc(o.name)}</button>`).join('')+`</div><div class="small muted" style="margin-top:6px">${cur?'Geldt voor elke plaat die je vandaag toevoegt. Per plaat kun je het nog aanpassen.':'Kies eerst van wie ze zijn. Morgen vraagt de app het opnieuw.'}</div></div>`}
+function ownerCard(rec){
+  const ok=owners().some(o=>o.code===rec.owner);
+  return `<div class="card" style="${ok?'':'border:2px solid var(--warn)'}"><h2>Van wie is deze plaat?</h2><div class="seg">`+owners().map(o=>`<button data-act="owner" data-v="${esc(o.code)}" class="${rec.owner===o.code?'on':''}">${esc(o.code)} · ${esc(o.name)}</button>`).join('')+`</div>${ok?`<div class="small muted" style="margin-top:6px">Komt als "${esc(rec.owner)}" in de private comments op Discogs.</div>`:'<div class="small" style="margin-top:6px;color:var(--warn)">Nog niet gekozen. Zonder eigenaar kan hij niet naar Discogs.</div>'}</div>`}
 function ownerSeg(cur){return '<label class="f">Van wie</label><div class="seg">'+owners().map(o=>`<button data-act="owner" data-v="${esc(o.code)}" class="${cur===o.code?'on':''}">${esc(o.code)} · ${esc(o.name)}</button>`).join('')+'</div>'}
 function renderEditor(){
   const rec=getRec(S.editId); if(!rec){S.editId=null;return render()}
@@ -430,8 +489,11 @@ function renderEditor(){
     ?`<div class="alert warn"><b>Bewaard voor later</b>${rec.parkNote?' ('+esc(rec.parkNote)+')':''}. Zodra je de staat kiest, haalt de app hem van de lijst. <a href="#" data-act="unpark">Nu al van de lijst halen</a></div>`
     :`<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn small" data-act="park" data-v="eerst poetsen">Later verder: eerst poetsen</button><button class="btn small" data-act="park" data-v="">Later verder</button></div>`;
   if(rec.images&&rec.images.length) h+=galleryHtml(rec.images,'small');
+  if(rec.tracklist&&rec.tracklist.length) h+=`<details style="margin-top:8px"><summary>Tracklist (${rec.tracklist.length})</summary>${tracklistHtml(rec.tracklist)}</details>`;
   if(rec.identifiers&&rec.identifiers.length) h+=`<details style="margin-top:8px"><summary>Matrix / barcodes (${rec.identifiers.length})</summary><div class="idents">${rec.identifiers.map(esc).join('<br>')}</div></details>`;
+  if(rec.relNotes) h+=`<details style="margin-top:8px"><summary>Notities op Discogs</summary><div class="small" style="white-space:pre-wrap">${esc(rec.relNotes)}</div></details>`;
   h+='</div>';
+  h+=ownerCard(rec);
   const dups=sameRelease(rec);
   if(dups.length) h+=`<div class="alert warn"><b>Deze release heb je al${dups.length>1?' '+dups.length+'×':''}.</b><br>`+dups.map(d=>`${esc([d.media,d.sleeve].filter(Boolean).join('/')||'staat nog leeg')} · ${eur(d.price)} · ${esc(STATUS[d.status]||d.status)}${d.dest&&DEST.find(x=>x[0]===d.dest)?' · '+esc(DEST.find(x=>x[0]===d.dest)[1]):''} · ${esc(d.owner||'')} <a href="#" data-act="edit" data-id="${d.id}">bekijken</a>`).join('<br>')+'<div class="small muted" style="margin-top:4px">Geef ze een prijs die past bij het verschil in staat, zodat je jezelf niet onderbiedt.</div></div>';
 
@@ -458,18 +520,19 @@ function renderEditor(){
     if(rec.blocked) h+='<div class="alert bad">Deze release mag niet verkocht worden op Discogs.</div>';
     const hv=k=>rec.hist&&rec.hist[k]!=null?String(rec.hist[k]).replace('.',','):'';
     h+=`<label class="f">Echt verkocht (uit de verkoopgeschiedenis)</label><div class="row"><input data-f="histLow" inputmode="decimal" placeholder="Laag" value="${hv('low')}"><input data-f="histMed" inputmode="decimal" placeholder="Mediaan" value="${hv('med')}"><input data-f="histHigh" inputmode="decimal" placeholder="Hoog" value="${hv('high')}"></div>`
-     +`<div class="small muted" style="margin-top:4px">Het Discogs-advies ligt vaak boven wat echt betaald wordt. Open de <a href="https://www.discogs.com/sell/release/${rec.releaseId}" target="_blank" rel="noopener">verkooppagina</a>, tik op "View sales history details" en neem laag, mediaan en hoog over.</div>`;
+     +`<div class="row" style="margin-top:8px"><input class="grow" id="histpaste" placeholder="of plak hier de gekopieerde tekst" autocomplete="off"><button class="btn small" data-act="histclip">Plakken</button></div>`
+     +`<div class="small muted" style="margin-top:4px">Het Discogs-advies ligt vaak boven wat echt betaald wordt. Open de <a href="https://www.discogs.com/release/${rec.releaseId}" target="_blank" rel="noopener">releasepagina</a>, selecteer het blok "Last sold / Low / Median / High" (of de lijst met verkopen), kopieer en tik hier op Plakken. De app haalt de bedragen eruit.</div>`;
   }
-  h+=`<label class="f">Vraagprijs</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="price" inputmode="decimal" value="${rec.price!=null?String(rec.price).replace('.',','):''}" placeholder="${prop!=null?String(prop).replace('.',','):'0,00'}">`
+  h+=`<label class="f">Vraagprijs</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="price" inputmode="decimal" value="${rec.price!=null?num2(rec.price):''}" placeholder="${prop!=null?num2(prop):'0,00'}">`
    +(prop!=null?`<button class="btn small" data-act="useprop">Voorstel ${eur(prop)}</button>`:'')+'</div>';
   if(prop!=null) h+=`<div class="small muted" style="margin-top:4px">${rec.autoPrice&&rec.price===prop?'Automatisch ingevuld. ':''}${proposalWhy(rec)}</div>`;
-  if(needsListen(rec)) h+='<div class="alert warn"><b>Eerst luisteren.</b> Deze plaat zit rond €15 of meer. Speel hem af en zet de beoordeling op "Beluisterd".</div>';
+  if(needsListen(rec)) h+=`<div class="alert warn"><b>Eerst luisteren.</b> ${(rec.price!=null&&rec.price<15)?'De vraagprijs is lager door de hoes, maar het vinyl zelf is rond '+eur(round50(vinylValue(rec)))+' waard.':'Deze plaat zit rond €15 of meer.'} Speel hem af en zet de beoordeling op "Beluisterd".</div>`;
   h+='</div>';
 
   // bestemming
   h+='<div class="card"><h2>Bestemming</h2><div class="seg dest">'+DEST.map(([k,l])=>`<button data-act="dest" data-v="${k}" class="${rec.dest===k?'on':''}">${l}</button>`).join('')+'</div>';
   if(adv) h+=`<div class="small muted" style="margin-top:6px">Advies: <b>${esc(DEST.find(d=>d[0]===adv)[1])}</b> (${esc(advWhy)})${rec.dest!==adv?` <a href="#" data-act="dest" data-v="${adv}">overnemen</a>`:''}</div>`;
-  h+=ownerSeg(rec.owner)+'</div>';
+  h+='</div>';
 
   // listing
   const ideas=stickerIdeas(rec);
@@ -480,6 +543,7 @@ function renderEditor(){
    +`<div class="row small" style="margin-top:4px"><span class="grow muted">${rec.commentManual?'Zelf aangepast.':'Wordt automatisch bijgewerkt.'}</span>${rec.commentManual?'<button class="btn small" data-act="regen">Opnieuw opbouwen</button>':''}</div>`
    +`<div class="small muted" style="margin-top:6px">Private comments op Discogs: <b>${esc(rec.owner)}</b></div></div>`;
 
+  h+=photoCard(rec);
   // discogs: alleen knoppen die echt iets op Discogs doen
   h+='<div class="card"><h2>Discogs</h2>';
   if(rec.listingId){
@@ -490,19 +554,31 @@ function renderEditor(){
   } else {
     const canDraft=rec.releaseId&&(rec.dest==='discogs'||rec.dest==='apart');
     if(canDraft){
-      const missing=[!rec.media&&'staat plaat',!rec.sleeve&&'staat hoes',rec.price==null&&'prijs'].filter(Boolean);
+      const missing=draftMissing(rec);
       h+=`<button class="btn primary" style="width:100%" data-act="draft" ${missing.length||S.busy?'disabled':''}>${S.busy==='draft'?'<span class="spin"></span> Bezig…':'Zet als Draft op Discogs'}</button>`;
       h+=`<div class="small muted" style="margin-top:4px">${missing.length?'Nog nodig: '+missing.join(', ')+'.':'Kopers zien een Draft nog niet. Daarna kies je "Zet te koop".'}</div>`;
     } else h+=`<div class="small muted">${rec.releaseId?(rec.dest?'Bestemming '+esc(DEST.find(d=>d[0]===rec.dest)[1])+': deze plaat gaat niet naar Discogs.':'Kies bestemming Discogs om hem als Draft op Discogs te zetten.'):'Zonder Discogs-release kan hij niet op Discogs.'}</div>`;
     h+=`<div class="row" style="margin-top:12px"><span class="grow small">Verkocht op een beurs of ergens anders?</span><button class="btn small" data-act="soldtoggle">${rec.status==='verkocht'?'Toch niet verkocht':'Markeer als verkocht'}</button></div>`;
   }
-  if(rec.status==='verkocht') h+=`<label class="f">Verkocht voor</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="soldPrice" inputmode="decimal" value="${rec.soldPrice!=null?String(rec.soldPrice).replace('.',','):''}" placeholder="${rec.price!=null?String(rec.price).replace('.',','):''}"></div>`;
+  if(rec.status==='verkocht') h+=`<label class="f">Verkocht voor</label><div class="big-price"><span style="font-size:22px">€</span><input data-f="soldPrice" inputmode="decimal" value="${rec.soldPrice!=null?num2(rec.soldPrice):''}" placeholder="${rec.price!=null?num2(rec.price):''}"></div>`;
   h+='</div>';
   h+=`<div class="row" style="margin-bottom:12px"><button class="btn primary grow" data-act="done">Klaar, opslaan</button><button class="btn danger" data-act="del">Verwijderen</button></div>`;
+  h+=actBar(rec);
   $('#main').innerHTML=h;
   const gf=$('#gfile'); if(gf) gf.onchange=e=>addGradePhotos(rec,[...e.target.files]);
 }
 
+function draftMissing(rec){return [!owners().some(o=>o.code===rec.owner)&&'eigenaar',!rec.media&&'staat plaat',!rec.sleeve&&'staat hoes',rec.price==null&&'prijs'].filter(Boolean)}
+function actBar(rec){
+  const d=rec.dest&&DEST.find(x=>x[0]===rec.dest);
+  const info=`<div class="info"><b>${eur(rec.price)}</b> ${d?`<span class="badge ${rec.dest}">${esc(d[1])}</span>`:''} <span class="tag">${esc(rec.owner||'eigenaar?')}</span><br><span class="muted">${esc([rec.media&&rec.sleeve?rec.media+'/'+rec.sleeve:rec.media,needsListen(rec)?'eerst luisteren':''].filter(Boolean).join(' · '))}</span></div>`;
+  let btn;
+  if(!rec.listingId&&rec.releaseId&&(rec.dest==='discogs'||rec.dest==='apart')){
+    const m=draftMissing(rec);
+    btn=m.length?`<button class="btn" data-act="done" title="Nog nodig: ${esc(m.join(', '))}">Opslaan</button>`:`<button class="btn primary" data-act="draft" ${S.busy?'disabled':''}>Draft</button>`;
+  } else btn='<button class="btn primary" data-act="done">Klaar</button>';
+  return `<div class="actbar"><div class="in">${info}${btn}</div></div>`;
+}
 function renderQuick(rec,h,sug,prop){
   h+='<div class="card"><h2>Staat</h2><label class="f">Plaat</label><div class="seg">'+MEDIA.slice(0,6).map(([k])=>`<button data-act="media" data-v="${k}" class="${rec.media===k?'on':''}">${k}</button>`).join('')+'</div>'
    +'<label class="f">Hoes</label><div class="seg">'+SLEEVE.filter(x=>!['F','P','NG'].includes(x[0])).map(([k])=>`<button data-act="sleeve" data-v="${k}" class="${rec.sleeve===k?'on':''}">${k}</button>`).join('')+'</div></div>';
@@ -510,10 +586,10 @@ function renderQuick(rec,h,sug,prop){
   if(rec.releaseId) h+=`<div class="small muted">Advies ${rec.media?esc(rec.media):''}: <b>${eur(sug)}</b> · laagste ${eur(rec.lowest)} · ${rec.want!=null?rec.want:'–'} wants${sleeveFactor(rec)!==1?' · hoes '+esc(rec.sleeve)+' telt mee in het voorstel':''}</div>`;
   const quickPrices=[3,5,7.5,10,12.5,15];
   h+='<div class="seg" style="margin-top:8px">'+quickPrices.map(p=>`<button data-act="qprice" data-v="${p}" class="${rec.price===p?'on':''}">${eur(p)}</button>`).join('')+'</div>';
-  h+=`<div class="big-price" style="margin-top:8px"><span style="font-size:22px">€</span><input data-f="price" inputmode="decimal" value="${rec.price!=null?String(rec.price).replace('.',','):''}" placeholder="${prop!=null?String(prop).replace('.',','):'0,00'}">`+(prop!=null?`<button class="btn small" data-act="useprop">Voorstel ${eur(prop)}</button>`:'')+'</div>';
+  h+=`<div class="big-price" style="margin-top:8px"><span style="font-size:22px">€</span><input data-f="price" inputmode="decimal" value="${rec.price!=null?num2(rec.price):''}" placeholder="${prop!=null?num2(prop):'0,00'}">`+(prop!=null?`<button class="btn small" data-act="useprop">Voorstel ${eur(prop)}</button>`:'')+'</div>';
   const [adv,why]=adviseDest(rec);
   if(adv&&adv!=='beurs') h+=`<div class="alert warn">Advies: <b>${esc(DEST.find(d=>d[0]===adv)[1])}</b> (${esc(why)}). <a href="#" data-act="unquick">Volledig invoeren</a> of <a href="#" data-act="dest" data-v="${adv}">alleen bestemming aanpassen</a>.</div>`;
-  h+='</div><div class="card"><h2>Bestemming</h2><div class="seg dest">'+DEST.map(([k,l])=>`<button data-act="dest" data-v="${k}" class="${rec.dest===k?'on':''}">${l}</button>`).join('')+'</div>'+ownerSeg(rec.owner)+'</div>';
+  h+='</div><div class="card"><h2>Bestemming</h2><div class="seg dest">'+DEST.map(([k,l])=>`<button data-act="dest" data-v="${k}" class="${rec.dest===k?'on':''}">${l}</button>`).join('')+'</div></div>';
   h+=`<button class="btn primary" style="width:100%" data-act="nextquick">Volgende plaat</button>
    <div class="row" style="margin-top:10px"><button class="btn grow small" data-act="unquick">Volledig invoeren</button><button class="btn danger small" data-act="del">Verwijderen</button></div>`;
   $('#main').innerHTML=h;
@@ -582,8 +658,7 @@ function renderSettings(){
   h+=`<div class="card"><h2>Invoeren</h2><div class="row"><div class="grow"><b>Beursmodus</b><div class="small muted">Alleen staat, prijs en eigenaar. Snel een stapel beursplaten prijzen.</div></div><div class="seg"><button data-act="beursmode" data-v="1" class="${settings.beurs?'on':''}">Aan</button><button data-act="beursmode" data-v="0" class="${!settings.beurs?'on':''}">Uit</button></div></div></div>`;
   h+='<div class="card"><h2>Standaarden voor Drafts</h2>'
    +`<div class="row"><span class="grow">Biedingen toestaan</span><div class="seg"><button data-act="offers" data-v="1" class="${settings.allowOffers?'on':''}">Ja</button><button data-act="offers" data-v="0" class="${!settings.allowOffers?'on':''}">Nee</button></div></div>`
-   +`<label class="f">Standaard eigenaar nieuwe platen</label><div class="seg">${owners().map(o=>`<button data-act="defowner" data-v="${esc(o.code)}" class="${settings.defaultOwner===o.code?'on':''}">${esc(o.code)}</button>`).join('')}</div>`
-   +`<label class="f">Locatie (privé, optioneel, bv. bak 3)</label><input data-s="location" value="${esc(settings.location)}">`
+      +`<label class="f">Locatie (privé, optioneel, bv. bak 3)</label><input data-s="location" value="${esc(settings.location)}">`
    +`<label class="f">Vaste slotzin in commentaar (Engels, optioneel)</label><input data-s="closing" value="${esc(settings.closing)}" placeholder="bv. Shipped from the Netherlands.">`
    +'</div>';
   h+='<div class="card"><h2>Eigenaren</h2><div class="small muted">Code (komt in de private comments op Discogs) en naam.</div>'
@@ -598,6 +673,31 @@ function renderSettings(){
   $('#main').innerHTML=h;
   $('#imp').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const d=JSON.parse(await file.text());const arr=Array.isArray(d)?d:d.records;if(!Array.isArray(arr))throw new Error('Onbekend bestand');
     const ids=new Set(records.map(r=>r.id));let n=0;for(const r of arr) if(!ids.has(r.id)){records.push(r);n++}saveRecords();toast(n+' platen teruggezet');render()}catch(err){toast('Terugzetten mislukt: '+err.message)}};
+}
+
+/* ---------- eigen foto's per plaat (IndexedDB, alleen op dit toestel) ---------- */
+let idbP=null;
+function idb(){if(!idbP)idbP=new Promise((ok,bad)=>{const q=indexedDB.open('werkbak',1);q.onupgradeneeded=()=>q.result.createObjectStore('photos');q.onsuccess=()=>ok(q.result);q.onerror=()=>bad(q.error)});return idbP}
+async function idbGet(k){const db=await idb();return new Promise((ok,bad)=>{const t=db.transaction('photos').objectStore('photos').get(k);t.onsuccess=()=>ok(t.result||[]);t.onerror=()=>bad(t.error)})}
+async function idbSet(k,v){const db=await idb();return new Promise((ok,bad)=>{const t=db.transaction('photos','readwrite');if(v&&v.length)t.objectStore('photos').put(v,k);else t.objectStore('photos').delete(k);t.oncomplete=()=>ok();t.onerror=()=>bad(t.error)})}
+const PH={};// recId -> array dataURL (geladen)
+function loadPhotos(rec){if(PH[rec.id]||!rec.photoCount)return;PH[rec.id]=null;idbGet(rec.id).then(a=>{PH[rec.id]=a;if(S.editId===rec.id)render()}).catch(()=>{PH[rec.id]=[]})}
+async function addOwnPhotos(rec,files){
+  const cur=(PH[rec.id]||[]).slice();
+  for(const f of files.slice(0,8)){try{cur.push(await shrinkPhoto(f,1280))}catch(e){toast(e.message)}}
+  try{await idbSet(rec.id,cur);PH[rec.id]=cur;rec.photoCount=cur.length;saveRecords()}catch(e){toast('Foto\'s opslaan mislukt: '+e.message)}
+  render();
+}
+async function delOwnPhoto(rec,i){const cur=(PH[rec.id]||[]).filter((_,j)=>j!==i);await idbSet(rec.id,cur).catch(()=>{});PH[rec.id]=cur;rec.photoCount=cur.length;saveRecords();render()}
+function photoCard(rec){
+  loadPhotos(rec);
+  const ph=PH[rec.id]||[];
+  let h='<div class="card"><h2>Eigen foto\'s</h2>';
+  if(rec.photoCount&&PH[rec.id]==null) h+='<div class="small muted"><span class="spin"></span> Laden…</div>';
+  if(ph.length) h+='<div class="gal small" style="margin-top:0">'+ph.map((p,i)=>`<span style="position:relative;flex:none"><img src="${p}" data-act="zoom" data-src="${p}" alt="" style="height:96px"><button class="btn small" data-act="delphoto" data-v="${i}" style="position:absolute;top:2px;right:2px;padding:2px 7px">×</button></span>`).join('')+'</div>';
+  h+=`<label class="btn small">${ph.length?'Foto toevoegen':'Foto\'s maken'}<input type="file" class="ownfile" accept="image/*" multiple style="display:none"></label>`;
+  h+='<div class="small muted" style="margin-top:6px">Voor jezelf, als bewijs van de staat (bv. bij een klacht van een koper). Ze blijven op dit toestel en gaan niet mee in de JSON-back-up.</div></div>';
+  return h;
 }
 
 /* ---------- graden met foto's (Claude) ---------- */
@@ -643,12 +743,13 @@ How to judge:
 - zekerheid: hoog, middel or laag, depending on how well the photos show the record and sleeve.
 - tip: in Dutch, one short sentence on the one extra photo that would help most (for example "Fotografeer de B-kant schuin onder een lamp."), or an empty string.`;
 
-async function shrinkPhoto(file){
+async function shrinkPhoto(file,max){
+  max=max||1600;
   // verkleinen tot max 1600 px: scherp genoeg voor graden, en goedkoper
   let src,w,h;
   try{src=await createImageBitmap(file,{imageOrientation:'from-image'});w=src.width;h=src.height}
   catch(e){src=await new Promise((ok,bad)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>bad(new Error('Foto kon niet gelezen worden'));i.src=URL.createObjectURL(file)});w=src.naturalWidth;h=src.naturalHeight}
-  const k=Math.min(1,1600/Math.max(w,h));const c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);
+  const k=Math.min(1,max/Math.max(w,h));const c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);
   c.getContext('2d').drawImage(src,0,0,c.width,c.height);
   return c.toDataURL('image/jpeg',0.85);
 }
@@ -992,6 +1093,7 @@ function confirmDraft(rec){
   $('#modal').innerHTML=`<div class="overlay" data-act="closemodal"><div class="sheet"><h3>Als Draft op Discogs zetten?</h3>
    <div class="small"><b>${esc(rec.artist)} – ${esc(rec.title)}</b><br>${esc(COND[rec.media])} / ${esc(COND[rec.sleeve])}<br>Prijs ${eur(rec.price)} · biedingen ${settings.allowOffers?'aan':'uit'} · private comments "${esc(rec.owner)}"</div>
    <div class="alert" style="white-space:pre-wrap">${esc(rec.comment)}</div>
+   ${needsListen(rec)?'<div class="alert warn">Let op: deze plaat heb je nog niet beluisterd.</div>':''}
    <div class="small muted">Hij komt als Draft, niet te koop. Live zetten doe je zelf.</div>
    <div class="row" style="margin-top:12px"><button class="btn grow" data-act="closemodal">Annuleren</button><button class="btn primary grow" data-act="dodraft">Ja, maak Draft</button></div></div></div>`;
 }
@@ -1009,6 +1111,7 @@ async function findOrphanDraft(rec){
 }
 async function doDraft(rec){
   if(S.busy||rec.listingId) return;
+  if(!owners().some(o=>o.code===rec.owner)){toast('Kies eerst van wie deze plaat is');return 'Geen eigenaar gekozen'}
   S.busy='draft';
   const btn=document.querySelector('[data-act=dodraft]'); if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span>'}
   const body=listingBody(rec,'Draft');let err='';
@@ -1252,13 +1355,21 @@ document.addEventListener('click',async e=>{
     case 'useprop':rec.price=proposal(rec);rec.autoPrice=true;touch();break;
     case 'dest':rec.dest=v;rec.autoDest=false;touch();break;
     case 'owner':rec.owner=v;touch();break;
+    case 'histclip':{
+      let t=($('#histpaste')&&$('#histpaste').value)||'';
+      if(!t){try{t=await navigator.clipboard.readText()}catch(err){toast('Plakken lukt niet automatisch. Houd het veld ingedrukt en kies Plakken.');break}}
+      const h=parseHist(t||'');
+      if(!h||h.med==null&&h.low==null){toast('Geen bedragen gevonden in de geplakte tekst');break}
+      rec.hist={low:h.low,med:h.med,high:h.high};touch();toast('Overgenomen: laag '+eur(h.low)+' · mediaan '+eur(h.med)+' · hoog '+eur(h.high));break}
+    case 'delphoto':delOwnPhoto(rec,Number(v));break;
+    case 'sessowner':settings.sessionOwner={code:v,day:today()};saveSettings();render();break;
     case 'idea':rec.sticker=v;touch();break;
     case 'regen':rec.commentManual=false;touch();break;
     case 'status':rec.status=v;touch();break;
     case 'draft':confirmDraft(rec);break;
     case 'dodraft':doDraft(rec);break;
     case 'closemodal':if(el.classList.contains('overlay')&&e.target!==el)break;$('#modal').innerHTML='';break;
-    case 'del':if(el.dataset.sure){records=records.filter(r=>r.id!==rec.id);saveRecords();S.editId=null;render()}else{el.dataset.sure='1';el.textContent='Zeker weten?'}break;
+    case 'del':if(el.dataset.sure){idbSet(rec.id,[]).catch(()=>{});delete PH[rec.id];records=records.filter(r=>r.id!==rec.id);saveRecords();S.editId=null;render()}else{el.dataset.sure='1';el.textContent='Zeker weten?'}break;
     case 'filter':S.filter[el.dataset.k]=v;render();break;
     case 'export':case 'csv':download('werkbak-'+(a==='export'?'overzicht':'alles')+'-'+stamp()+'.csv',csv(a==='export'?filtered():records),'text/csv');break;
     case 'backup':settings.lastBackup=new Date().toISOString();saveSettings();setTimeout(render,500);download('werkbak-backup-'+stamp()+'.json',JSON.stringify({version:1,exported:new Date().toISOString(),records},null,1),'application/json');break;
@@ -1288,7 +1399,7 @@ document.addEventListener('input',e=>{
   rec.updated=new Date().toISOString();saveRecords();
 });
 // prijs/naam wijzigen beïnvloedt advies: hertekenen bij verlaten veld
-document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.o!=null){render();return}const f=e.target.dataset&&e.target.dataset.f;if(S.editId&&['price','artist','title','sticker','comment','histLow','histMed','histHigh'].includes(f)){const r=getRec(S.editId);if(r&&/^hist/.test(f)){autoFill(r);if(!r.commentManual)r.comment=buildComment(r);saveRecords()}render()}});
+document.addEventListener('change',e=>{if(e.target.classList&&e.target.classList.contains('ownfile')){const r=S.editId&&getRec(S.editId);if(r)addOwnPhotos(r,[...e.target.files]);return}if(e.target.dataset&&e.target.dataset.o!=null){render();return}const f=e.target.dataset&&e.target.dataset.f;if(S.editId&&['price','artist','title','sticker','comment','histLow','histMed','histHigh'].includes(f)){const r=getRec(S.editId);if(r&&/^hist/.test(f)){autoFill(r);if(!r.commentManual)r.comment=buildComment(r);saveRecords()}render()}});
 
 // nieuwe versie: meteen ophalen als je de app opent of terugkomt, en dan herladen
 if('serviceWorker' in navigator && location.protocol==='https:'){
